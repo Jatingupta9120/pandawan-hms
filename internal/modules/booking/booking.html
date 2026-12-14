@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<!--
+  The Pandawan Resort — direct booking widget (zero commission).
+  Embed on the hotel website with:
+
+    <iframe src="https://YOUR-HMS-HOST/book" title="Book direct — The Pandawan Resort"
+            style="width:100%;max-width:520px;height:760px;border:0;border-radius:12px"
+            loading="lazy"></iframe>
+
+  Served by GET /book (internal/modules/booking). Calls only same-origin APIs:
+  GET /api/public/availability and POST /api/public/bookings.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book direct — The Pandawan Resort</title>
+<style>
+  :root { --brand: #1E5B3F; --brand-light: #e8f1ec; --text: #1b1b1b; --muted: #5f6b65; --err: #b3261e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: #fafaf7; }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 16px; }
+  header { background: var(--brand); color: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+  header h1 { margin: 0; font-size: 1.3rem; }
+  header p { margin: 4px 0 0; font-size: .9rem; opacity: .9; }
+  .panel { background: #fff; border: 1px solid #e3e6e4; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > label { flex: 1 1 140px; }
+  label { display: block; font-size: .85rem; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
+  input, select, textarea { width: 100%; margin-top: 4px; padding: 11px 12px; font: inherit; font-size: 1rem;
+    border: 1px solid #c9cfcc; border-radius: 8px; background: #fff; color: var(--text); }
+  textarea { min-height: 70px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); border-color: var(--brand); }
+  button { width: 100%; padding: 13px; font: inherit; font-size: 1rem; font-weight: 700; border: 0; border-radius: 8px;
+    background: var(--brand); color: #fff; cursor: pointer; min-height: 48px; }
+  button:disabled { opacity: .6; cursor: default; }
+  button.link { background: none; color: var(--brand); width: auto; padding: 8px 0; min-height: 0; font-weight: 600; }
+  .card { border: 1.5px solid #e3e6e4; border-radius: 10px; padding: 12px; margin-bottom: 10px; display: flex;
+    justify-content: space-between; align-items: center; gap: 10px; }
+  .card.sold { opacity: .55; }
+  .card h3 { margin: 0 0 4px; font-size: 1.05rem; }
+  .price { font-weight: 700; color: var(--brand); }
+  .small { font-size: .85rem; color: var(--muted); }
+  .card button { width: auto; padding: 10px 16px; }
+  .err { color: var(--err); font-size: .9rem; margin: 6px 0 0; }
+  .ok { text-align: center; }
+  .ok .tick { font-size: 2.4rem; color: var(--brand); }
+  .badge { display: inline-block; background: var(--brand-light); color: var(--brand); border-radius: 999px;
+    padding: 3px 10px; font-size: .8rem; font-weight: 700; margin-top: 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>The Pandawan Resort</h1>
+    <p>Book direct — best rate, zero commission</p>
+  </header>
+
+  <form id="search" class="panel" novalidate>
+    <div class="row">
+      <label>Check-in<input type="date" id="checkIn" required></label>
+      <label>Check-out<input type="date" id="checkOut" required></label>
+    </div>
+    <label>Adults
+      <select id="adults"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+    </label>
+    <button type="submit" id="searchBtn">Check availability</button>
+    <p class="err" id="searchErr" role="alert" hidden></p>
+  </form>
+
+  <section id="results" class="panel" hidden aria-live="polite"></section>
+
+  <form id="details" class="panel" hidden novalidate>
+    <button type="button" class="link" id="back">&larr; Change room</button>
+    <p id="summary" class="small"></p>
+    <label>Full name<input id="name" autocomplete="name" maxlength="100" required></label>
+    <label>Mobile number<input id="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="10-digit mobile" required></label>
+    <label>Email (optional)<input id="email" type="email" autocomplete="email" maxlength="120"></label>
+    <label>Note (optional)<textarea id="note" maxlength="500" placeholder="Arrival time, special requests…"></textarea></label>
+    <button type="submit" id="bookBtn">Request booking</button>
+    <p class="err" id="bookErr" role="alert" hidden></p>
+  </form>
+
+  <section id="done" class="panel ok" hidden>
+    <div class="tick">&#10003;</div>
+    <h2>Request received</h2>
+    <p>Request received — the resort will call you to confirm. No commission, best direct rate.</p>
+    <p class="small" id="doneRef"></p>
+    <span class="badge">Direct booking</span>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var KEY_STORE = "pandawan.booking.idemKey";
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { checkIn: "", checkOut: "", adults: 2, nights: 0, room: null };
+
+  function istToday() {
+    // Hotel dates are Asia/Kolkata (UTC+5:30), whatever the visitor's timezone.
+    var d = new Date(Date.now() + 330 * 60000);
+    return d.toISOString().slice(0, 10);
+  }
+  function addDays(iso, n) {
+    var d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  function nightsBetween(a, b) { return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000); }
+  function rupees(paise) { return "₹" + Math.round(paise / 100).toLocaleString("en-IN"); }
+  function fmtDate(iso) {
+    return new Date(iso + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  }
+  function showErr(el, msg) { el.textContent = msg; el.hidden = !msg; }
+  function newKey() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return "k" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  }
+  function storage() { try { return window.sessionStorage; } catch (e) { return null; } } // iframes may block storage
+  var memKey = "";
+  function getKey() {
+    var s = storage(), k = (s && s.getItem(KEY_STORE)) || memKey;
+    if (!k) { k = newKey(); memKey = k; if (s) s.setItem(KEY_STORE, k); }
+    return k;
+  }
+  function clearKey() { memKey = ""; var s = storage(); if (s) s.removeItem(KEY_STORE); }
+
+  function request(method, url, body, headers) {
+    var opts = { method: method, headers: headers || {} };
+    if (body) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+    return fetch(url, opts).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error(data.error || "Something went wrong (" + res.status + "). Please try again.");
+        return data;
+      });
+    }, function () { throw new Error("Network error — please check your connection and try again."); });
+  }
+
+  // ---- Step 1: dates ----
+  var today = istToday();
+  $("checkIn").min = today; $("checkIn").value = today;
+  $("checkOut").min = addDays(today, 1); $("checkOut").value = addDays(today, 1);
+  $("checkIn").addEventListener("change", function () {
+    var ci = $("checkIn").value; if (!ci) return;
+    $("checkOut").min = addDays(ci, 1);
+    if (!$("checkOut").value || $("checkOut").value <= ci) $("checkOut").value = addDays(ci, 1);
+  });
+
+  $("search").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var ci = $("checkIn").value, co = $("checkOut").value, err = $("searchErr");
+    showErr(err, "");
+    if (!ci || !co) return showErr(err, "Please choose both dates.");
+    if (ci < istToday()) return showErr(err, "Check-in can't be in the past.");
+    var n = nightsBetween(ci, co);
+    if (n < 1) return showErr(err, "Check-out must be after check-in.");
+    if (n > 30) return showErr(err, "For stays over 30 nights please call the resort.");
+    state.checkIn = ci; state.checkOut = co; state.nights = n; state.adults = +$("adults").value;
+    var btn = $("searchBtn"); btn.disabled = true; btn.textContent = "Checking…";
+    request("GET", "/api/public/availability?checkIn=" + encodeURIComponent(ci) + "&checkOut=" + encodeURIComponent(co))
+      .then(renderResults, function (ex) { showErr(err, ex.message); })
+      .then(function () { btn.disabled = false; btn.textContent = "Check availability"; });
+  });
+
+  // ---- Step 2: room types ----
+  function renderResults(list) {
+    var box = $("results"); box.textContent = "";
+    $("details").hidden = true; $("done").hidden = true;
+    var h = document.createElement("p"); h.className = "small";
+    h.textContent = fmtDate(state.checkIn) + " → " + fmtDate(state.checkOut) + " · " + state.nights +
+      (state.nights === 1 ? " night" : " nights") + " · " + state.adults + (state.adults === 1 ? " adult" : " adults");
+    box.appendChild(h);
+    if (!list.length) { var p = document.createElement("p"); p.textContent = "No rooms found."; box.appendChild(p); }
+    list.forEach(function (a) {
+      var card = document.createElement("div"); card.className = "card" + (a.available > 0 ? "" : " sold");
+      var info = document.createElement("div");
+      var t = document.createElement("h3"); t.textContent = a.roomType;
+      var pr = document.createElement("div"); pr.className = "price"; pr.textContent = rupees(a.tariffPaise) + " / night";
+      var tot = document.createElement("div"); tot.className = "small";
+      tot.textContent = "Total " + rupees(a.tariffPaise * state.nights) + " for " + state.nights + (state.nights === 1 ? " night" : " nights") + " + GST";
+      var av = document.createElement("div"); av.className = "small";
+      av.textContent = a.available > 0 ? (a.available <= 2 ? "Only " + a.available + " left" : "Available") : "Sold out";
+      info.appendChild(t); info.appendChild(pr); info.appendChild(tot); info.appendChild(av);
+      card.appendChild(info);
+      var b = document.createElement("button"); b.type = "button";
+      b.textContent = a.available > 0 ? "Select" : "Sold out"; b.disabled = a.available <= 0;
+      b.addEventListener("click", function () { selectRoom(a); });
+      card.appendChild(b);
+      box.appendChild(card);
+    });
+    box.hidden = false;
+  }
+
+  // ---- Step 3: guest details ----
+  function selectRoom(a) {
+    state.room = a;
+    $("summary").textContent = a.roomType + " · " + fmtDate(state.checkIn) + " → " + fmtDate(state.checkOut) +
+      " · " + state.adults + (state.adults === 1 ? " adult" : " adults") + " · " + rupees(a.tariffPaise * state.nights) + " + GST";
+    $("results").hidden = true; $("details").hidden = false; showErr($("bookErr"), "");
+    $("name").focus();
+  }
+  $("back").addEventListener("click", function () { $("details").hidden = true; $("results").hidden = false; });
+
+  $("details").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var err = $("bookErr"); showErr(err, "");
+    var name = $("name").value.trim(), phone = $("phone").value.trim(), email = $("email").value.trim();
+    if (!name) return showErr(err, "Please enter your name.");
+    var digits = phone.replace(/[\s\-()+]/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+    if (!/^[6-9]\d{9}$/.test(digits)) return showErr(err, "Please enter a valid 10-digit mobile number.");
+    if (email && email.indexOf("@") < 1) return showErr(err, "Please enter a valid email or leave it blank.");
+    var body = { name: name, phone: phone, email: email, roomType: state.room.roomType,
+      checkInDate: state.checkIn, checkOutDate: state.checkOut, adults: state.adults, note: $("note").value.trim() };
+    var btn = $("bookBtn"); btn.disabled = true; btn.textContent = "Sending…";
+    // The same key is reused on retries until success, so a double tap or retry never books twice.
+    request("POST", "/api/public/bookings", body, { "Idempotency-Key": getKey() })
+      .then(function (res) {
+        clearKey();
+        $("details").hidden = true; $("search").hidden = true; $("done").hidden = false;
+        $("doneRef").textContent = "Reference #" + res.reservationId;
+      }, function (ex) { showErr(err, ex.message); })
+      .then(function () { btn.disabled = false; btn.textContent = "Request booking"; });
+  });
+})();
+</script>
+</body>
+</html>

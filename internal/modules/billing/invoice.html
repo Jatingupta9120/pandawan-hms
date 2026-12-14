@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tax Invoice {{.Number}}</title>
+<style>
+  @page { size: A4; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; color: #1a1a1a; font-size: 12px; margin: 0; }
+  .page { max-width: 186mm; margin: 0 auto; padding: 8px; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #1a1a1a; padding-bottom: 8px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .title { font-size: 16px; font-weight: 700; letter-spacing: 2px; text-align: right; }
+  .muted { color: #555; }
+  .meta { display: flex; justify-content: space-between; gap: 16px; margin: 12px 0; }
+  .meta > div { flex: 1; }
+  .label { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #666; margin-bottom: 2px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { border: 1px solid #bbb; padding: 5px 6px; text-align: left; vertical-align: top; }
+  th { background: #f0f0f0; font-size: 11px; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  tfoot td { font-weight: 700; }
+  .grand { font-size: 14px; }
+  .words { margin-top: 10px; padding: 6px 8px; border: 1px solid #bbb; background: #fafafa; }
+  footer { margin-top: 24px; display: flex; justify-content: space-between; align-items: flex-end; }
+  .sign { text-align: center; border-top: 1px solid #1a1a1a; padding-top: 4px; width: 200px; }
+  .note { text-align: center; color: #666; font-size: 10px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <h1>{{.HotelName}}</h1>
+      <div class="muted">{{.HotelAddress}}</div>
+      <div>GSTIN: <strong>{{.HotelGSTIN}}</strong> &middot; State code: {{.StateCode}}</div>
+    </div>
+    <div>
+      <div class="title">TAX INVOICE</div>
+      <div>Invoice no: <strong>{{.Number}}</strong></div>
+      <div>Date: {{.Date}}</div>
+    </div>
+  </header>
+
+  <section class="meta">
+    <div>
+      <div class="label">Bill to</div>
+      <div><strong>{{.BillToName}}</strong></div>
+      {{if .BillToGSTIN}}<div>GSTIN: {{.BillToGSTIN}}</div>{{end}}
+    </div>
+    <div>
+      <div class="label">Place of supply</div>
+      <div>{{.PlaceOfSupply}}</div>
+      {{range .Details}}<div class="muted">{{.}}</div>{{end}}
+    </div>
+  </section>
+
+  <table>
+    <thead>
+      <tr><th>#</th><th>Description</th><th>HSN/SAC</th><th class="num">GST rate</th><th class="num">Taxable (&#8377;)</th></tr>
+    </thead>
+    <tbody>
+      {{range $i, $l := .Lines}}<tr><td>{{inc $i}}</td><td>{{$l.Description}}</td><td>{{$l.HSNSAC}}</td><td class="num">{{$l.Rate}}</td><td class="num">{{$l.Taxable}}</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+
+  <table>
+    <thead>
+      <tr><th>GST slab</th><th class="num">Taxable (&#8377;)</th><th class="num">CGST (&#8377;)</th><th class="num">SGST (&#8377;)</th></tr>
+    </thead>
+    <tbody>
+      {{range .Slabs}}<tr><td>{{.Rate}} (CGST {{.HalfRate}} + SGST {{.HalfRate}})</td><td class="num">{{.Taxable}}</td><td class="num">{{.CGST}}</td><td class="num">{{.SGST}}</td></tr>
+      {{end}}
+    </tbody>
+    <tfoot>
+      <tr><td>Total</td><td class="num">{{.Subtotal}}</td><td class="num">{{.CGST}}</td><td class="num">{{.SGST}}</td></tr>
+      <tr class="grand"><td colspan="3">Grand total</td><td class="num">&#8377; {{.Total}}</td></tr>
+    </tfoot>
+  </table>
+
+  <div class="words"><span class="label">Amount in words</span><br>{{.Words}}</div>
+  <p>Payment mode: <strong>{{.PaymentMode}}</strong></p>
+
+  <footer>
+    <div class="muted">Thank you for staying with us.</div>
+    <div class="sign">Authorised signatory<br>{{.HotelName}}</div>
+  </footer>
+  <div class="note">This is a computer-generated invoice.</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# Production stack for a single Linux VPS: the HMS API behind Caddy (automatic HTTPS).
+# Usage on the server:  DOMAIN=hms.example.com docker compose up -d --build
+services:
+  api:
+    build: ..
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+      PUBLIC_BASE_URL: https://${DOMAIN:?set DOMAIN}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      HOTEL_NAME: ${HOTEL_NAME:-The Pandawan Resort}
+      HOTEL_GSTIN: ${HOTEL_GSTIN:-09AAAAA0000A1Z5}
+      HOTEL_ADDRESS: ${HOTEL_ADDRESS:-Hastinapur, Meerut, Uttar Pradesh}
+    volumes:
+      - ./data:/data
+    expose: ["8080"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api]
+volumes:
+  caddy_data:

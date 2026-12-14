@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1E5B3F">
+<meta name="robots" content="noindex">
+<title>The Pandawan Resort</title>
+<style>
+:root{--g:#1E5B3F;--g2:#2d7a56;--bg:#FAF6EE;--card:#fff;--ink:#23231f;--mute:#6d6a62;--line:#e8e1d3;--red:#b3261e;--amber:#a86a00}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--g);color:#fff;padding:18px 16px 14px;padding-top:max(18px,env(safe-area-inset-top))}
+header .brand{font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+header h1{margin:2px 0 0;font-size:24px;font-weight:700}
+nav{position:sticky;top:0;z-index:5;display:flex;gap:6px;overflow-x:auto;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 12px}
+nav a{flex:none;color:var(--g);text-decoration:none;font-weight:600;font-size:14px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#fff}
+main{max-width:640px;margin:0 auto;padding:12px 12px 120px}
+section{margin:14px 0 22px}
+h2{font-size:19px;margin:0 0 10px;color:var(--g)}
+h3{font-size:14px;margin:18px 0 6px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.msg{border-radius:12px;padding:12px 14px;margin:12px 0;font-size:15px}
+.msg.err{background:#fdecea;color:var(--red);border:1px solid #f4c7c3}
+.msg.info{background:#fff6e0;color:#6b4b00;border:1px solid #f1dca6}
+.msg.ok{background:#e6f2ec;color:var(--g);border:1px solid #bcd9c9}
+.item{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item .nm{flex:1;min-width:0}
+.item .nm b{display:block;font-weight:600;font-size:15px}
+.item .nm span{color:var(--mute);font-size:14px}
+.dot{flex:none;width:14px;height:14px;border:2px solid;border-radius:3px;display:inline-flex;align-items:center;justify-content:center}
+.dot::after{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.dot.v{color:#1a8f3c}.dot.n{color:#a3341f}
+.qty{display:flex;align-items:center;gap:4px}
+.qty b{min-width:22px;text-align:center}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.btn{background:var(--g);color:#fff}
+.btn.full{width:100%}
+.ghost{background:#fff;color:var(--g);border:1.5px solid var(--g)}
+.round{width:40px;min-height:40px;padding:0;border-radius:50%;background:#fff;border:1.5px solid var(--g);color:var(--g);font-size:20px;line-height:1}
+.add{background:#fff;color:var(--g);border:1.5px solid var(--g);min-height:40px;padding:0 18px}
+textarea,input[type=text]{width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;resize:vertical}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--g);color:#fff;padding:10px 14px;padding-bottom:max(10px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px;box-shadow:0 -4px 16px rgba(0,0,0,.15)}
+.bar .t{flex:1}.bar .t small{display:block;opacity:.85;font-size:13px}.bar .t b{font-size:18px}
+.bar button{background:#fff;color:var(--g)}
+.line{display:flex;justify-content:space-between;gap:8px;padding:4px 0}
+.total{display:flex;justify-content:space-between;font-weight:700;font-size:17px;border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+.ord{margin-bottom:10px}
+.ord .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.badge{font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:#eee;color:#444}
+.s-new{background:#e8eefc;color:#2346a0}.s-preparing{background:#fff1d6;color:var(--amber)}.s-ready{background:#dff3e6;color:var(--g)}.s-delivered{background:#ececec;color:#555}.s-cancelled{background:#fdecea;color:var(--red)}
+.svc{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.svc button{background:#fff;color:var(--g);border:1.5px solid var(--line);min-height:56px}
+.svc button.sel{border-color:var(--g);background:#e6f2ec}
+.row{display:flex;gap:8px;align-items:center;margin-top:10px}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tog{position:relative;width:58px;min-height:34px;height:34px;border-radius:999px;background:#ccc;padding:0}
+.tog::after{content:"";position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:#fff;transition:left .15s}
+.tog[aria-checked=true]{background:var(--red)}.tog[aria-checked=true]::after{left:28px}
+.mute{color:var(--mute);font-size:14px}
+.hide{display:none!important}
+footer{text-align:center;color:var(--mute);font-size:13px;padding:10px}
+</style>
+</head>
+<body>
+<header><div class="brand" id="brand">The Pandawan Resort</div><h1 id="label">Welcome</h1></header>
+<nav id="nav" class="hide"><a href="#menu">Menu</a><a href="#orders">My orders</a><a href="#services">Services</a><a href="#dndsec" id="navdnd" class="hide">Do not disturb</a></nav>
+<main>
+  <div id="flash"></div>
+  <div id="loading" class="msg info">Loading…</div>
+  <div id="app" class="hide">
+    <section id="menu"><h2>Order food</h2><div id="orderNote"></div><div id="menuList"></div></section>
+    <section id="cart" class="hide"><h2>Your order</h2><div class="card">
+      <div id="cartLines"></div>
+      <div class="total"><span>Total</span><span id="cartTotal"></span></div>
+      <label class="mute" for="note">Note for the kitchen (optional)</label>
+      <textarea id="note" rows="2" maxlength="300" placeholder="e.g. less spicy, no onion"></textarea>
+      <div class="row"><button class="btn full" id="place">Place order</button></div>
+    </div></section>
+    <section id="orders"><h2>My orders</h2><div id="orderList"><p class="mute">No orders yet.</p></div></section>
+    <section id="services"><h2>Request a service</h2><div class="card">
+      <div class="svc" id="svcBtns"></div>
+      <div class="row"><input type="text" id="svcNote" maxlength="300" placeholder="Add a note (optional)"></div>
+      <div class="row"><button class="btn full" id="svcSend" disabled>Send request</button></div>
+    </div></section>
+    <section id="dndsec" class="hide"><h2>Do not disturb</h2><div class="card switch">
+      <div><b>Do not disturb</b><div class="mute" id="dndText">Housekeeping may visit your room.</div></div>
+      <button class="tog" id="dnd" role="switch" aria-checked="false" aria-label="Do not disturb"></button>
+    </div></section>
+  </div>
+  <footer>Need help? Please call reception.</footer>
+</main>
+<div class="bar hide" id="bar"><div class="t"><small id="barCount"></small><b id="barTotal"></b></div><button id="review">Review order</button></div>
+<script>
+(function () {
+  'use strict';
+  var parts = location.pathname.split('/').filter(Boolean);
+  var token = decodeURIComponent(parts[parts.length - 1] || '');
+  var base = '/api/portal/' + encodeURIComponent(token);
+  var KEY_ORDER = 'pw-order-key:' + token, KEY_REQ = 'pw-req-key:' + token;
+  var SVC_LABELS = { towels: 'Towels', water: 'Water', housekeeping: 'Housekeeping', laundry: 'Laundry', maintenance: 'Maintenance', other: 'Other' };
+  var SVC_ORDER = ['towels', 'water', 'housekeeping', 'laundry', 'maintenance', 'other'];
+  var STATUS = { 'new': 'Received', preparing: 'Being prepared', ready: 'Ready', delivered: 'Delivered', cancelled: 'Cancelled' };
+  var info = null, cart = {}, menuById = {}, svcType = '', busy = false;
+
+  function $(id) { return document.getElementById(id); }
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    for (var k in attrs || {}) {
+      if (k === 'text') el.textContent = attrs[k];
+      else if (k === 'on') for (var ev in attrs.on) el.addEventListener(ev, attrs.on[ev]);
+      else el.setAttribute(k, attrs[k]);
+    }
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c != null) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    }
+    return el;
+  }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+  function rupees(p) {
+    var r = p / 100;
+    return '₹' + r.toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 });
+  }
+  function newKey() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var b = new Uint8Array(16); (window.crypto || window.msCrypto).getRandomValues(b);
+    return Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+  function storedKey(name) {
+    var k = null;
+    try { k = sessionStorage.getItem(name); } catch (e) {}
+    if (!k) { k = newKey(); try { sessionStorage.setItem(name, k); } catch (e) {} }
+    return k;
+  }
+  function dropKey(name) { try { sessionStorage.removeItem(name); } catch (e) {} }
+
+  function flash(text, kind) {
+    var f = clear($('flash'));
+    if (!text) return;
+    f.appendChild(h('div', { 'class': 'msg ' + (kind || 'err'), role: 'status', text: text }));
+    if (kind === 'ok') setTimeout(function () { if (f.firstChild && f.firstChild.textContent === text) clear(f); }, 5000);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function api(method, path, body, key) {
+    var opts = { method: method, headers: {}, cache: 'no-store' };
+    if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    if (key) opts.headers['Idempotency-Key'] = key;
+    return fetch(base + path, opts).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (res.ok) return data;
+        var err = new Error(friendly(res.status, data && data.error));
+        err.status = res.status;
+        throw err;
+      });
+    }, function () {
+      var err = new Error('Could not reach the resort. Check your connection and try again.');
+      err.status = 0;
+      throw err;
+    });
+  }
+  function friendly(status, msg) {
+    if (status === 404) return 'This QR code is not recognised. Please ask reception for help.';
+    if (status === 429) return 'Too many requests. Please wait a minute and try again.';
+    if (status >= 500) return 'Something went wrong on our side. Please try again or call reception.';
+    if (msg) return msg.replace(/^invalid input\n?/, '').replace(/^conflict\n?/, '').replace(/^\w/, function (c) { return c.toUpperCase(); });
+    return 'Request failed. Please try again.';
+  }
+  function retryable(err) { return err.status === 0 || err.status === 429 || err.status >= 500; }
+
+  // ---- Menu & cart ----
+  function renderMenu() {
+    var list = clear($('menuList')), cat = null, card = null;
+    var note = clear($('orderNote'));
+    if (!info.canOrder) note.appendChild(h('div', { 'class': 'msg info', text: 'Ordering from this room is unavailable. ' + (info.reason || 'Please contact reception') + '.' }));
+    if (!info.menu.length) { list.appendChild(h('p', { 'class': 'mute', text: 'The menu is not available right now.' })); return; }
+    info.menu.forEach(function (m) {
+      if (m.category !== cat) {
+        cat = m.category;
+        list.appendChild(h('h3', { text: cat }));
+        card = list.appendChild(h('div', { 'class': 'card' }));
+      }
+      var q = cart[m.id] || 0, ctl;
+      if (!info.canOrder) ctl = null;
+      else if (!q) ctl = h('button', { 'class': 'add', 'aria-label': 'Add ' + m.name, on: { click: function () { setQty(m.id, 1); } } }, 'Add');
+      else ctl = h('div', { 'class': 'qty' },
+        h('button', { 'class': 'round', 'aria-label': 'Remove one ' + m.name, on: { click: function () { setQty(m.id, q - 1); } } }, '−'),
+        h('b', { text: String(q) }),
+        h('button', { 'class': 'round', 'aria-label': 'Add one ' + m.name, on: { click: function () { setQty(m.id, q + 1); } } }, '+'));
+      card.appendChild(h('div', { 'class': 'item' },
+        h('span', { 'class': 'dot ' + (m.veg ? 'v' : 'n'), title: m.veg ? 'Veg' : 'Non-veg', 'aria-label': m.veg ? 'Veg' : 'Non-veg' }),
+        h('div', { 'class': 'nm' }, h('b', { text: m.name }), h('span', { text: rupees(m.pricePaise) })),
+        ctl));
+    });
+  }
+  function setQty(id, q) {
+    if (q <= 0) delete cart[id];
+    else if (q > 20) return flash('You can order at most 20 of one item.', 'info');
+    else if (!cart[id] && Object.keys(cart).length >= 30) return flash('An order can have at most 30 different items.', 'info');
+    else cart[id] = q;
+    renderMenu(); renderCart();
+  }
+  function cartTotals() {
+    var n = 0, t = 0;
+    Object.keys(cart).forEach(function (id) { var m = menuById[id]; if (m) { n += cart[id]; t += m.pricePaise * cart[id]; } });
+    return { n: n, t: t };
+  }
+  function renderCart() {
+    var tot = cartTotals(), lines = clear($('cartLines'));
+    var empty = tot.n === 0 || !info.canOrder;
+    $('cart').classList.toggle('hide', empty);
+    $('bar').classList.toggle('hide', empty);
+    if (empty) return;
+    Object.keys(cart).forEach(function (id) {
+      var m = menuById[id];
+      lines.appendChild(h('div', { 'class': 'line' }, h('span', { text: cart[id] + ' × ' + m.name }), h('span', { text: rupees(m.pricePaise * cart[id]) })));
+    });
+    $('cartTotal').textContent = rupees(tot.t);
+    $('barCount').textContent = tot.n + (tot.n === 1 ? ' item' : ' items');
+    $('barTotal').textContent = rupees(tot.t);
+  }
+  function placeOrder() {
+    if (busy) return;
+    var items = Object.keys(cart).map(function (id) { return { menuItemId: Number(id), qty: cart[id] }; });
+    if (!items.length) return;
+    busy = true; $('place').disabled = true; $('place').textContent = 'Placing order…';
+    api('POST', '/orders', { items: items, note: $('note').value.trim() }, storedKey(KEY_ORDER)).then(function (o) {
+      dropKey(KEY_ORDER);
+      cart = {}; $('note').value = '';
+      renderMenu(); renderCart();
+      flash('Order #' + o.id + ' placed! Total ' + rupees(o.totalPaise) + '. We will bring it to you shortly.', 'ok');
+      loadOrders();
+    }, function (err) {
+      if (!retryable(err)) dropKey(KEY_ORDER); // nothing was created; next try gets a fresh key
+      flash(err.message);
+      if (err.status === 400 || err.status === 409) loadInfo();
+    }).then(function () { busy = false; $('place').disabled = false; $('place').textContent = 'Place order'; });
+  }
+
+  // ---- Orders ----
+  function renderOrders(list) {
+    var el = clear($('orderList'));
+    if (!list.length) { el.appendChild(h('p', { 'class': 'mute', text: 'No orders yet.' })); return; }
+    list.slice().reverse().forEach(function (o) {
+      var t = new Date(o.createdAt);
+      var card = h('div', { 'class': 'card ord' },
+        h('div', { 'class': 'hd' },
+          h('b', { text: 'Order #' + o.id + ' · ' + t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) }),
+          h('span', { 'class': 'badge s-' + o.status, text: STATUS[o.status] || o.status })));
+      o.items.forEach(function (it) {
+        card.appendChild(h('div', { 'class': 'line mute' }, h('span', { text: it.qty + ' × ' + it.name }), h('span', { text: rupees(it.pricePaise * it.qty) })));
+      });
+      if (o.note) card.appendChild(h('div', { 'class': 'mute', text: 'Note: ' + o.note }));
+      card.appendChild(h('div', { 'class': 'total' }, h('span', { text: 'Total' }), h('span', { text: rupees(o.totalPaise) })));
+      el.appendChild(card);
+    });
+  }
+  function loadOrders() {
+    return api('GET', '/orders').then(renderOrders, function () { /* keep last view; next poll retries */ });
+  }
+
+  // ---- Services ----
+  function renderServices() {
+    var box = clear($('svcBtns'));
+    SVC_ORDER.filter(function (t) { return info.requestTypes.indexOf(t) >= 0; }).forEach(function (t) {
+      box.appendChild(h('button', { 'class': svcType === t ? 'sel' : '', 'aria-pressed': String(svcType === t), on: { click: function () {
+        if (svcType !== t) dropKey(KEY_REQ);
+        svcType = t; renderServices(); $('svcSend').disabled = false;
+      } } }, SVC_LABELS[t] || t));
+    });
+  }
+  function sendRequest() {
+    if (busy || !svcType) return;
+    var btn = $('svcSend');
+    busy = true; btn.disabled = true; btn.textContent = 'Sending…';
+    api('POST', '/requests', { type: svcType, note: $('svcNote').value.trim() }, storedKey(KEY_REQ)).then(function () {
+      dropKey(KEY_REQ);
+      flash((SVC_LABELS[svcType] || 'Your') + ' request sent. Our team will attend to it shortly.', 'ok');
+      svcType = ''; $('svcNote').value = ''; renderServices();
+    }, function (err) {
+      if (!retryable(err)) dropKey(KEY_REQ);
+      flash(err.message);
+    }).then(function () { busy = false; btn.textContent = 'Send request'; btn.disabled = !svcType; });
+  }
+
+  // ---- DND ----
+  function renderDND(on) {
+    var b = $('dnd');
+    b.setAttribute('aria-checked', String(!!on));
+    $('dndText').textContent = on ? 'On — housekeeping will not disturb you.' : 'Housekeeping may visit your room.';
+  }
+  function toggleDND() {
+    var b = $('dnd'), next = b.getAttribute('aria-checked') !== 'true';
+    b.disabled = true;
+    api('PUT', '/dnd', { dnd: next }).then(function (r) { info.dnd = r.dnd; renderDND(r.dnd); }, function (err) { flash(err.message); })
+      .then(function () { b.disabled = false; });
+  }
+
+  // ---- Boot ----
+  function loadInfo() {
+    return api('GET', '').then(function (i) {
+      info = i; menuById = {};
+      i.menu.forEach(function (m) { menuById[m.id] = m; });
+      Object.keys(cart).forEach(function (id) { if (!menuById[id]) delete cart[id]; });
+      $('brand').textContent = i.hotelName || 'The Pandawan Resort';
+      $('label').textContent = i.label;
+      document.title = i.label + ' · ' + (i.hotelName || 'The Pandawan Resort');
+      var room = i.kind === 'room';
+      $('dndsec').classList.toggle('hide', !room);
+      $('navdnd').classList.toggle('hide', !room);
+      if (room) renderDND(i.dnd);
+      renderMenu(); renderCart(); renderServices();
+      $('loading').classList.add('hide');
+      $('app').classList.remove('hide');
+      $('nav').classList.remove('hide');
+    });
+  }
+
+  $('place').addEventListener('click', placeOrder);
+  $('review').addEventListener('click', function () { $('cart').scrollIntoView({ behavior: 'smooth' }); });
+  $('svcSend').addEventListener('click', sendRequest);
+  $('dnd').addEventListener('click', toggleDND);
+
+  loadInfo().then(function () {
+    loadOrders();
+    setInterval(function () { if (!document.hidden) loadOrders(); }, 10000);
+    setInterval(function () { if (!document.hidden && !busy) loadInfo().catch(function () {}); }, 60000);
+  }, function (err) {
+    $('loading').classList.add('hide');
+    flash(err.message);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# Runtime data: SQLite DB + guest KYC images (private — never commit)
+data/
+*.db
+*.db-wal
+*.db-shm
+deploy/data/
+deploy/backups/
+
+# Local env / secrets
+.env
+.env.*
+**/.claude/settings.local.json
+
+# Build output
+/server
+*.apk
+*.aab
