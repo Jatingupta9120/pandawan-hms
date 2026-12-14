@@ -1,13 +1,23 @@
-/** Local date as YYYY-MM-DD. */
+// All hotel dates/times are shown in IST (Asia/Kolkata, UTC+5:30, no DST),
+// whatever time zone the device is set to. Mirrors internal/hoteltime on the server.
+const IST_OFFSET_MS = 330 * 60_000;
+
+/** A Date shifted so its UTC fields read as IST wall-clock time. */
+function toIST(d: Date): Date {
+  return new Date(d.getTime() + IST_OFFSET_MS);
+}
+
+/** IST calendar date as YYYY-MM-DD (today by default). */
 export function isoDate(d: Date = new Date()): string {
+  const t = toIST(d);
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}`;
 }
 
 export function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00`);
-  d.setDate(d.getDate() + days);
-  return isoDate(d);
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 /** Nights between two YYYY-MM-DD dates. */
@@ -15,9 +25,14 @@ export function nights(checkIn: string, checkOut: string): number {
   return Math.round((Date.parse(`${checkOut}T00:00:00Z`) - Date.parse(`${checkIn}T00:00:00Z`)) / 86_400_000);
 }
 
-/** RFC3339 -> "14 Dec, 3:05 pm" in device local time. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** RFC3339 -> "14 Dec, 3:05 pm" in IST (no Intl time-zone support needed). */
 export function formatTime(ts: string): string {
-  return new Date(ts).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const t = toIST(new Date(ts));
+  const h = t.getUTCHours();
+  const m = String(t.getUTCMinutes()).padStart(2, '0');
+  return `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]}, ${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}`;
 }
 
 /** Minutes since an RFC3339 timestamp (for KOT ageing). */
