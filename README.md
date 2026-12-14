@@ -1,14 +1,34 @@
-# Pandawan Resort HMS — MVP
+# Pandawan HMS — hotel management system + QR concierge
 
-Custom Hotel Management System and In-Room / Garden QR Concierge for The
-Pandawan Resort, Hastinapur (Kiwileaf quotation QT-2026-001).
+A complete, open-source **hotel property management system (PMS)** for an Indian
+resort: front desk, room calendar, guest KYC, **QR food ordering from rooms and
+garden tables**, live kitchen tickets (KOT), housekeeping, **GST invoicing**,
+banquets, a zero-commission direct booking widget and an owner dashboard.
 
-- **Backend:** Go 1.26, standard library HTTP, SQLite (`modernc.org/sqlite`, no CGO): `cmd/`, `internal/`
+Built by **Kiwileaf** for The Pandawan Resort, Hastinapur.
+
+- **Backend:** Go 1.26, standard-library HTTP, SQLite (pure Go, no CGO): `cmd/`, `internal/`
 - **Staff app:** Expo SDK 58 / React Native / TypeScript for Android, iOS and web: `app/`
-- **Guest QR portal and booking widget:** lightweight web pages served by the Go
-  server. Guests scan a QR code and use them without installing an app.
+- **Guest pages:** the QR ordering portal and the booking widget are lightweight
+  web pages served by the Go server, so guests don't install anything.
 
-## Quotation scope → where it lives
+| Room board | Bookings | Guest folio (GST) | Kitchen (KOT) |
+|---|---|---|---|
+| <img src="docs/screenshots/02-rooms.png" width="200"> | <img src="docs/screenshots/05-bookings.png" width="200"> | <img src="docs/screenshots/04-folio.png" width="200"> | <img src="docs/screenshots/08-kot.png" width="200"> |
+
+| Housekeeping tasks | Owner overview | Guest QR portal | Direct booking widget |
+|---|---|---|---|
+| <img src="docs/screenshots/07-tasks.png" width="200"> | <img src="docs/screenshots/10-owner.png" width="200"> | <img src="docs/screenshots/11-guest-qr-portal.png" width="200"> | <img src="docs/screenshots/12-booking-widget.png" width="200"> |
+
+### Highlights
+
+- **Money-safe by design:** integer paise everywhere, idempotency keys on every create, claim-once folio lines, compare-and-set status changes. A double tap or network retry never double-charges.
+- **Indian GST built in:** CGST/SGST split per slab, HSN/SAC codes, gapless financial-year invoice numbers (`PR/2026-27/0001`), and the amount in words in lakh/crore.
+- **Real-time:** a guest orders from the room QR and the kitchen tablet beeps; delivery posts the charge to the guest's bill automatically.
+- **Privacy:** Aadhaar numbers are stored masked (`XXXX XXXX 1234`) and ID photos are served to front desk staff only.
+- **Modular:** each feature is a Go module registered with one line, with an API contract in `docs/API.md`.
+
+## Features → where they live
 
 | # | Deliverable | Backend module | App screens |
 |---|---|---|---|
