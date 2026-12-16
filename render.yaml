@@ -1,0 +1,21 @@
+# Render Blueprint: free demo hosting for the HMS API, guest QR portal and booking widget.
+# Free plan: sleeps after 15 min idle (~1 min to wake) and has no persistent disk, so the
+# SQLite DB resets to the seeded demo data on every restart. Fine for demos, not for go-live.
+services:
+  - type: web
+    name: pandawan-hms
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: SEED_DEMO
+        value: "true"
+      - key: DATA_DIR
+        value: /data
+      - key: HOTEL_NAME
+        value: The Pandawan Resort
+      - key: HOTEL_ADDRESS
+        value: Hastinapur, Meerut, Uttar Pradesh

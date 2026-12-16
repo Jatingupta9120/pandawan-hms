@@ -81,6 +81,14 @@ Demo data: rooms 101–108 (Deluxe ₹3,500), 201–206 (Super Deluxe ₹5,000),
 | `HOTEL_NAME`, `HOTEL_GSTIN`, `HOTEL_ADDRESS`, `GST_STATE_CODE` | demo values | printed on invoices |
 | `SEED_DEMO` | `true` | set `false` in production |
 
+## Free demo hosting (Render)
+
+`render.yaml` deploys the API, guest QR portal and booking widget on Render's free plan:
+render.com → New → Blueprint → pick this repo. The QR codes use Render's URL automatically
+(`RENDER_EXTERNAL_URL`). Free plan limits: the service sleeps after 15 min idle (about 1 min
+to wake, so open it before a demo) and the data resets to the seeded demo data on restart.
+Build the Android APK against it with `EXPO_PUBLIC_API_URL=https://<service>.onrender.com`.
+
 ## Design notes
 
 - Money is stored as integer paise and GST rates as basis points. All GST math

@@ -21,7 +21,8 @@ func Load() Config {
 	return Config{
 		Addr:          env("ADDR", ":8080"),
 		DataDir:       env("DATA_DIR", "./data"),
-		PublicBaseURL: env("PUBLIC_BASE_URL", "http://localhost:8080"),
+		// Render injects RENDER_EXTERNAL_URL (https://<service>.onrender.com).
+		PublicBaseURL: env("PUBLIC_BASE_URL", env("RENDER_EXTERNAL_URL", "http://localhost:8080")),
 		HotelName:     env("HOTEL_NAME", "The Pandawan Resort"),
 		HotelGSTIN:    env("HOTEL_GSTIN", "09AAAAA0000A1Z5"),
 		HotelAddress:  env("HOTEL_ADDRESS", "Hastinapur, Meerut, Uttar Pradesh"),
