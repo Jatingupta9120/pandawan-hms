@@ -176,7 +176,8 @@ export type FolioLine = {
 };
 export type SlabTotal = { rateBp: number; taxablePaise: Paise; cgstPaise: Paise; sgstPaise: Paise };
 export type Totals = { subtotalPaise: Paise; cgstPaise: Paise; sgstPaise: Paise; totalPaise: Paise; slabs: SlabTotal[] };
-export type Folio = { lines: FolioLine[]; totals: Totals };
+/** pendingLines: room nights check-out will post (active stays); totals include them. */
+export type Folio = { lines: FolioLine[]; pendingLines?: FolioLine[]; totals: Totals };
 
 export type InvoiceSummary = {
   id: number;

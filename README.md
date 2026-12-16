@@ -80,6 +80,7 @@ Demo data: rooms 101–108 (Deluxe ₹3,500), 201–206 (Super Deluxe ₹5,000),
 | `PUBLIC_BASE_URL` | `http://localhost:8080` | used inside QR codes: set to the live HTTPS domain **before printing QR codes** |
 | `HOTEL_NAME`, `HOTEL_GSTIN`, `HOTEL_ADDRESS`, `GST_STATE_CODE` | demo values | printed on invoices |
 | `SEED_DEMO` | `true` | set `false` in production |
+| `CLIENT_IP_HEADER` | empty | header the hosting proxy sets with the real client IP, used for rate limits. `CF-Connecting-IP` on Render (set in `render.yaml`). Leave empty when clients connect directly |
 
 ## Free demo hosting (Render)
 
@@ -110,7 +111,8 @@ Build the Android APK against it with `EXPO_PUBLIC_API_URL=https://<service>.onr
 
 ## Before go-live (not in the MVP)
 
-- Swap SHA-256 PIN hashing for bcrypt or argon2, and add login rate limiting.
+- Set the resort's real `HOTEL_GSTIN`: the default `09AAAAA0000A1Z5` is a placeholder and is printed on invoices.
+- Wrong-PIN logins are throttled. 4-digit PINs still can't resist an offline attack on a stolen database, so keep `DATA_DIR` private and consider 6-digit PINs.
 - Plug in a real OCR provider for ID scans. The interface is in the `guests` module; the MVP falls back to manual entry.
 - HTTPS (Caddy or nginx in front), daily DB backups, `SEED_DEMO=false`.
 - Foreign guests: phone validation accepts Indian mobiles only (`guests.NormalizePhone`).

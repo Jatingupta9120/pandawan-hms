@@ -96,3 +96,12 @@ func CompareAndSet(ctx context.Context, q Querier, query string, args ...any) er
 	}
 	return nil
 }
+
+// InList returns "?,?,?" and the args for an SQL IN (...) clause.
+func InList(vals []string) (string, []any) {
+	args := make([]any, len(vals))
+	for i, v := range vals {
+		args[i] = v
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", len(vals)), ","), args
+}

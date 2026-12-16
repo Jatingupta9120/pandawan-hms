@@ -27,13 +27,14 @@ func NewModule(d modules.Deps) *Module {
 // Register wires this module's routes.
 func (m *Module) Register(r *httpapi.Router) {
 	fd := domain.RoleFrontDesk
+	r.Staff("GET /api/stays/{id}/folio", m.getFolio, fd)
 	r.Staff("POST /api/stays/{id}/charges", m.addCharge, fd)
 	r.Staff("POST /api/stays/{id}/discount", m.addDiscount, fd)
 	r.Staff("DELETE /api/folio-lines/{id}", m.deleteLine, domain.RoleOwner)
 	r.Staff("POST /api/stays/{id}/checkout", m.checkout, fd)
 	r.Staff("GET /api/invoices", m.listInvoices, fd)
 	r.Staff("GET /api/invoices/{id}", m.getInvoice, fd)
-	r.Staff("GET /api/invoices/{id}/html", m.invoiceHTML, fd)
+	r.StaffURLToken("GET /api/invoices/{id}/html", m.invoiceHTML, fd)
 	r.Staff("GET /api/banquets", m.listBanquets, fd)
 	r.Staff("POST /api/banquets", m.createBanquet, fd)
 	r.Staff("POST /api/banquets/{id}/invoice", m.invoiceBanquet, fd)

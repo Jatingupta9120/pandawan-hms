@@ -18,7 +18,6 @@ import (
 	"github.com/kiwileaf/pandawan-hms/internal/modules/auth"
 	"github.com/kiwileaf/pandawan-hms/internal/modules/billing"
 	"github.com/kiwileaf/pandawan-hms/internal/modules/booking"
-	"github.com/kiwileaf/pandawan-hms/internal/modules/folio"
 	"github.com/kiwileaf/pandawan-hms/internal/modules/frontdesk"
 	"github.com/kiwileaf/pandawan-hms/internal/modules/guests"
 	"github.com/kiwileaf/pandawan-hms/internal/modules/housekeeping"
@@ -52,8 +51,7 @@ func main() {
 
 	// Module registry: add new modules here (one line each).
 	modules := []httpapi.Module{
-		auth.NewModule(authSvc),
-		folio.NewModule(st),
+		auth.NewModule(authSvc, cfg.ClientIPHeader),
 		audit.NewModule(st),
 		live.NewModule(broker),
 		frontdesk.NewModule(deps),
@@ -68,7 +66,7 @@ func main() {
 		m.Register(router)
 	}
 
-	srv := &http.Server{Addr: cfg.Addr, Handler: httpapi.CORS(router.Mux), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: cfg.Addr, Handler: httpapi.SecurityHeaders(httpapi.CORS(router.Mux)), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Printf("Pandawan HMS listening on %s", cfg.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

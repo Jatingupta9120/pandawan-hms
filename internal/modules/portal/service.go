@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/kiwileaf/pandawan-hms/internal/roomstate"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -29,16 +30,37 @@ const reasonNoStay = "Please contact reception"
 // staffOnlyRequestTypes are raised by the system/staff, never by guests.
 var staffOnlyRequestTypes = []string{"checkout_clean"}
 
+// roomOnlyRequestTypes make no sense at a garden table.
+var roomOnlyRequestTypes = []string{"towels", "laundry"}
+
 // guestRequestTypes is derived from domain.RequestTypes (single source of truth).
-var guestRequestTypes = func() []string {
+var guestRequestTypes = except(domain.RequestTypes, staffOnlyRequestTypes)
+
+// gardenRequestTypes is what a garden table can ask for.
+var gardenRequestTypes = except(guestRequestTypes, roomOnlyRequestTypes)
+
+func except(all, drop []string) []string {
 	out := []string{}
-	for _, t := range domain.RequestTypes {
-		if !slices.Contains(staffOnlyRequestTypes, t) {
+	for _, t := range all {
+		if !slices.Contains(drop, t) {
 			out = append(out, t)
 		}
 	}
 	return out
-}()
+}
+
+// requestTypesFor is what a location may raise: garden tables a reduced set,
+// rooms the full set only while a guest is checked in (a past guest's QR must
+// not create work for an empty room).
+func requestTypesFor(loc location, hasGuest bool) []string {
+	switch {
+	case loc.Kind == KindGarden:
+		return gardenRequestTypes
+	case hasGuest:
+		return guestRequestTypes
+	}
+	return []string{}
+}
 
 // ist is the hotel's local zone ("today" for hotel logic). Fixed offset so we
 // don't depend on tzdata being installed.
@@ -87,9 +109,9 @@ func (s *Service) Info(ctx context.Context, loc location) (Info, error) {
 	}
 	info := Info{
 		Kind: loc.Kind, Label: loc.Label(), HotelName: s.hotelName, Menu: menu,
-		RequestTypes: guestRequestTypes, CanOrder: ok, Reason: reason,
+		RequestTypes: requestTypesFor(loc, ok), CanOrder: ok, Reason: reason,
 	}
-	if loc.Kind == KindRoom {
+	if loc.Kind == KindRoom && ok {
 		dnd := loc.DND
 		info.DND = &dnd
 	}
@@ -214,11 +236,18 @@ func istDayBounds(t time.Time) (string, string) {
 
 // RaiseRequest creates a service request once per (location, clientKey).
 func (s *Service) RaiseRequest(ctx context.Context, loc location, clientKey string, in NewRequest) (ServiceRequest, bool, error) {
-	if !slices.Contains(guestRequestTypes, in.Type) {
-		return ServiceRequest{}, false, invalid("unknown request type")
-	}
 	if err := validateNote(in.Note); err != nil {
 		return ServiceRequest{}, false, err
+	}
+	_, hasGuest, reason, err := s.canOrder(ctx, s.st.DB, loc)
+	if err != nil {
+		return ServiceRequest{}, false, err
+	}
+	if !slices.Contains(requestTypesFor(loc, hasGuest), in.Type) {
+		if loc.Kind == KindRoom && !hasGuest {
+			return ServiceRequest{}, false, errors.Join(domain.ErrConflict, errors.New("requests are unavailable: "+reason))
+		}
+		return ServiceRequest{}, false, invalid("unknown request type")
 	}
 	id, created, err := servicereq.Create(ctx, s.st.DB, servicereq.New{
 		IdempotencyKey: idemKey(loc, clientKey), RoomID: loc.roomID(), TableID: loc.tableID(), Type: in.Type, Note: in.Note,
@@ -238,7 +267,12 @@ func (s *Service) SetDND(ctx context.Context, loc location, dnd bool) error {
 	if loc.Kind != KindRoom {
 		return invalid("do not disturb is only available for rooms")
 	}
-	if err := setDND(ctx, s.st.DB, loc.ID, dnd); err != nil {
+	if _, hasGuest, reason, err := s.canOrder(ctx, s.st.DB, loc); err != nil {
+		return err
+	} else if !hasGuest {
+		return errors.Join(domain.ErrConflict, errors.New("do not disturb is unavailable: "+reason))
+	}
+	if err := roomstate.SetDND(ctx, s.st.DB, loc.ID, dnd); err != nil {
 		return err
 	}
 	s.pub.Publish(events.Event{Topic: events.TopicRooms, Type: "room.status",

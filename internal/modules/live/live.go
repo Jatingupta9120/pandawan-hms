@@ -22,7 +22,7 @@ type Module struct{ b *events.Broker }
 func NewModule(b *events.Broker) *Module { return &Module{b: b} }
 
 func (m *Module) Register(r *httpapi.Router) {
-	r.Staff("GET /api/live", m.stream)
+	r.StaffURLToken("GET /api/live", m.stream)
 }
 
 func (m *Module) stream(w http.ResponseWriter, r *http.Request) {

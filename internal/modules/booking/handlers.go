@@ -7,8 +7,8 @@
 package booking
 
 import (
+	"github.com/kiwileaf/pandawan-hms/internal/ratelimit"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,12 +24,13 @@ const (
 )
 
 type Module struct {
-	svc     *Service
-	limiter *rateLimiter
+	svc      *Service
+	limiter  *ratelimit.Limiter
+	ipHeader string // proxy-set client IP header (config.ClientIPHeader)
 }
 
 func NewModule(d modules.Deps) *Module {
-	return &Module{svc: NewService(d), limiter: newRateLimiter(bookingsPerWindow, bookingWindow)}
+	return &Module{svc: NewService(d), limiter: ratelimit.New(bookingsPerWindow, bookingWindow), ipHeader: d.Config.ClientIPHeader}
 }
 
 func (m *Module) Register(r *httpapi.Router) {
@@ -38,8 +39,8 @@ func (m *Module) Register(r *httpapi.Router) {
 	r.Public("POST /api/public/bookings", m.createBooking)
 
 	r.Staff("GET /api/qr", m.listQR, domain.RoleOwner)
-	r.Staff("GET /api/qr/sheet", m.qrSheet, domain.RoleOwner) // exact path beats {file}
-	r.Staff("GET /api/qr/{file}", m.qrPNG, domain.RoleOwner)  // {token}.png (mux can't match a suffix)
+	r.StaffURLToken("GET /api/qr/sheet", m.qrSheet, domain.RoleOwner) // exact path beats {file}
+	r.StaffURLToken("GET /api/qr/{file}", m.qrPNG, domain.RoleOwner)  // {token}.png (mux can't match a suffix)
 
 	r.Staff("GET /api/reports/today", m.today, domain.RoleOwner)
 }
@@ -55,9 +56,8 @@ func (m *Module) availability(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) createBooking(w http.ResponseWriter, r *http.Request) {
-	if !m.limiter.Allow(clientIP(r)) {
-		w.Header().Set("Retry-After", strconv.Itoa(int(bookingWindow.Seconds())))
-		httpapi.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many requests, please try again in a minute"})
+	if !m.limiter.Allow(httpapi.ClientIP(r, m.ipHeader)) {
+		httpapi.WriteTooMany(w, bookingWindow, "too many requests, please try again in a minute")
 		return
 	}
 	key, err := httpapi.IdempotencyKey(r)

@@ -5,10 +5,10 @@ import { useState } from 'react';
 import { confirmAsync } from '@/components/billing/confirm';
 import { FolioLines, TotalsCard } from '@/components/billing/folio-view';
 import { ChargeForm, CheckoutForm, DiscountForm } from '@/components/billing/stay-forms';
-import { Badge, Body, Button, C, Card, Empty, ErrorText, KV, Loading, Row, Screen, Title } from '@/components/ui';
+import { Badge, Button, C, Card, Empty, ErrorText, KV, Loading, Row, Screen, Title } from '@/components/ui';
 import { api, ApiError, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { addDays, formatTime, isoDate, nights } from '@/lib/dates';
+import { addDays, formatTime, isoDate } from '@/lib/dates';
 import { useLive } from '@/lib/live';
 import { formatINR } from '@/lib/money';
 import type { Folio, FolioLine, InvoiceSummary, Stay } from '@/lib/types';
@@ -78,8 +78,14 @@ export default function StayScreen() {
       {!folio.data && !folio.error ? <Loading /> : null}
       {folio.data ? (
         <>
-          {active && !folio.data.lines.some((l) => l.kind === 'room') ? <RoomEstimate stay={s} /> : null}
           <FolioLines lines={folio.data.lines} onDelete={active && isOwner ? (l) => void deleteLine(l) : undefined} />
+          {folio.data.pendingLines?.length ? (
+            <FolioLines
+              title="Room nights"
+              note="Posted at check-out. The totals below already include them."
+              lines={folio.data.pendingLines}
+            />
+          ) : null}
           <ErrorText error={deleteError} />
           <TotalsCard totals={folio.data.totals} />
         </>
@@ -99,19 +105,6 @@ export default function StayScreen() {
         <ClosedInvoiceLink stay={s} />
       )}
     </Screen>
-  );
-}
-
-/** Room nights are only posted at check-out; show what they will roughly be. */
-function RoomEstimate({ stay }: { stay: Stay }) {
-  const n = Math.max(1, nights(isoDate(new Date(stay.checkedInAt)), isoDate()));
-  return (
-    <Card style={{ backgroundColor: '#EFF8FF', borderColor: '#B2DDFF' }}>
-      <Body bold>
-        Estimated room charges: {n} night{n === 1 ? '' : 's'} × {formatINR(stay.tariffPaise)} = {formatINR(n * stay.tariffPaise)}
-      </Body>
-      <Body muted>Room nights (plus GST) are posted at check-out and are not in the totals below yet.</Body>
-    </Card>
   );
 }
 

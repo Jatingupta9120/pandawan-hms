@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/kiwileaf/pandawan-hms/internal/inventory"
+	"github.com/kiwileaf/pandawan-hms/internal/modules/audit"
 	"strings"
 	"time"
 
@@ -17,11 +19,8 @@ import (
 
 // ---- JSON shapes (mirror app/src/lib/types.ts) ----
 
-type Availability struct {
-	RoomType    string       `json:"roomType"`
-	TariffPaise domain.Paise `json:"tariffPaise"`
-	Available   int          `json:"available"`
-}
+// Availability is one room type's from-price and free count.
+type Availability = inventory.Availability
 
 // PublicBooking is the body of POST /api/public/bookings (booking widget).
 type PublicBooking struct {
@@ -78,20 +77,6 @@ const (
 	webKeyNS    = "web:" // namespaces widget keys inside reservations.idempotency_key
 )
 
-var errSoldOut = fmt.Errorf("%w: sold out for these dates, please pick other dates or another room type", domain.ErrConflict)
-
-// computeAvailability is the pure inventory arithmetic:
-// sellable rooms − overlapping reservations − walk-in stays (only counted when
-// the range starts today, since walk-ins have no planned departure). Never negative.
-func computeAvailability(types []typeStat, reserved, walkIns map[string]int) []Availability {
-	out := make([]Availability, 0, len(types))
-	for _, t := range types {
-		n := t.Sellable - reserved[t.Type] - walkIns[t.Type]
-		out = append(out, Availability{RoomType: t.Type, TariffPaise: t.MinTariff, Available: max(n, 0)})
-	}
-	return out
-}
-
 // Service holds the booking, QR and report rules.
 type Service struct {
 	d   modules.Deps
@@ -101,21 +86,7 @@ type Service struct {
 func NewService(d modules.Deps) *Service { return &Service{d: d, now: time.Now} }
 
 func (s *Service) availability(ctx context.Context, q store.Querier, rng stayRange) ([]Availability, error) {
-	types, err := roomTypeStats(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	reserved, err := reservedByType(ctx, q, rng.CheckIn, rng.CheckOut)
-	if err != nil {
-		return nil, err
-	}
-	var walkIns map[string]int
-	if rng.StartsToday {
-		if walkIns, err = walkInsByType(ctx, q); err != nil {
-			return nil, err
-		}
-	}
-	return computeAvailability(types, reserved, walkIns), nil
+	return inventory.List(ctx, q, rng.CheckIn, rng.CheckOut, rng.StartsToday)
 }
 
 // Availability lists every room type with its from-price and free count for the range.
@@ -176,21 +147,8 @@ func (s *Service) CreateBooking(ctx context.Context, key string, in PublicBookin
 			return err
 		}
 		// Re-check stock inside the tx (SQLite serialises writers, so this is race-free).
-		avail, err := s.availability(ctx, tx, rng)
-		if err != nil {
+		if err := inventory.Hold(ctx, tx, in.RoomType, rng.CheckIn, rng.CheckOut, rng.StartsToday); err != nil {
 			return err
-		}
-		free, known := 0, false
-		for _, a := range avail {
-			if a.RoomType == in.RoomType {
-				free, known = a.Available, true
-			}
-		}
-		if !known {
-			return invalid("unknown room type")
-		}
-		if free <= 0 {
-			return errSoldOut
 		}
 		guestID, err := guests.FindOrCreateByPhone(ctx, tx, guests.Basic{Name: in.Name, Phone: in.Phone, Email: in.Email})
 		if err != nil {
@@ -205,10 +163,15 @@ func (s *Service) CreateBooking(ctx context.Context, key string, in PublicBookin
 		if res, err = reservationByKey(ctx, tx, key); err != nil {
 			return err
 		}
-		if created {
-			event, err = reservationEvent(ctx, tx, res.ReservationID)
+		if !created {
+			return nil
 		}
-		return err
+		if event, err = reservationEvent(ctx, tx, res.ReservationID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.SystemStaff, "reservation.web", "reservation", res.ReservationID, map[string]any{
+			"guestName": in.Name, "roomType": in.RoomType, "checkInDate": rng.CheckIn, "checkOutDate": rng.CheckOut, "adults": in.Adults,
+		})
 	})
 	if err != nil {
 		return BookingResult{}, false, err

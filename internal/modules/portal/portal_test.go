@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -138,19 +139,12 @@ func TestInfo(t *testing.T) {
 	if c := e.do("GET", "/api/portal/"+e.room, "", nil, &room); c != 200 {
 		t.Fatalf("room info: %d", c)
 	}
-	if room.Kind != "room" || room.Label != "Room 101" || room.DND == nil || *room.DND || room.HotelName != "The Pandawan Resort" {
+	if room.Kind != "room" || room.Label != "Room 101" || room.HotelName != "The Pandawan Resort" {
 		t.Fatalf("bad room info: %+v", room)
 	}
-	if room.CanOrder || room.Reason == "" {
-		t.Fatalf("room without stay must not order: %+v", room)
-	}
-	for _, rt := range room.RequestTypes {
-		if rt == "checkout_clean" {
-			t.Fatal("checkout_clean must not be offered to guests")
-		}
-	}
-	if len(room.RequestTypes) != 6 || len(room.Menu) == 0 {
-		t.Fatalf("types=%v menu=%d", room.RequestTypes, len(room.Menu))
+	// No guest: no ordering, no requests, no DND (a past guest's QR does nothing).
+	if room.CanOrder || room.Reason == "" || room.DND != nil || len(room.RequestTypes) != 0 || len(room.Menu) == 0 {
+		t.Fatalf("room without stay: %+v", room)
 	}
 	for i := 1; i < len(room.Menu); i++ {
 		a, b := room.Menu[i-1], room.Menu[i]
@@ -161,8 +155,11 @@ func TestInfo(t *testing.T) {
 
 	e.checkIn()
 	e.do("GET", "/api/portal/"+e.room, "", nil, &room)
-	if !room.CanOrder {
-		t.Fatal("room with active stay should order")
+	if !room.CanOrder || room.DND == nil || *room.DND {
+		t.Fatalf("room with active stay should order and offer DND: %+v", room)
+	}
+	if slices.Contains(room.RequestTypes, "checkout_clean") || len(room.RequestTypes) != 6 {
+		t.Fatalf("room request types: %v", room.RequestTypes)
 	}
 
 	// Unavailable items are hidden.
@@ -173,6 +170,9 @@ func TestInfo(t *testing.T) {
 	}
 	if garden.Kind != "garden" || garden.Label != "Garden T3" || garden.DND != nil || !garden.CanOrder {
 		t.Fatalf("bad garden info: %+v", garden)
+	}
+	if slices.Contains(garden.RequestTypes, "towels") || slices.Contains(garden.RequestTypes, "laundry") || !slices.Contains(garden.RequestTypes, "water") {
+		t.Fatalf("garden request types: %v", garden.RequestTypes)
 	}
 	for _, m := range garden.Menu {
 		if m.Name == "Poha" {
@@ -301,6 +301,14 @@ func TestServiceRequestAndDND(t *testing.T) {
 	e := setup(t)
 	var sr, sr2 ServiceRequest
 	body := NewRequest{Type: "towels", Note: "2 please"}
+	// Nobody checked in: requests and DND are refused.
+	if c := e.do("POST", "/api/portal/"+e.room+"/requests", "req-key-000", body, nil); c != 409 {
+		t.Fatalf("request without stay: %d", c)
+	}
+	if c := e.do("PUT", "/api/portal/"+e.room+"/dnd", "", map[string]bool{"dnd": true}, nil); c != 409 {
+		t.Fatalf("dnd without stay: %d", c)
+	}
+	e.checkIn()
 	if c := e.do("POST", "/api/portal/"+e.room+"/requests", "req-key-001", body, &sr); c != 201 {
 		t.Fatalf("create request: %d", c)
 	}
@@ -316,6 +324,9 @@ func TestServiceRequestAndDND(t *testing.T) {
 	var gr ServiceRequest
 	if c := e.do("POST", "/api/portal/"+e.table+"/requests", "req-key-003", NewRequest{Type: "water"}, &gr); c != 201 || gr.TableLabel != "Garden T3" || gr.RoomID != nil {
 		t.Fatalf("garden request: %d %+v", c, gr)
+	}
+	if c := e.do("POST", "/api/portal/"+e.table+"/requests", "req-key-004", NewRequest{Type: "towels"}, nil); c != 400 {
+		t.Fatalf("towels at a garden table: %d", c)
 	}
 
 	var out map[string]bool
@@ -341,6 +352,7 @@ func TestServiceRequestAndDND(t *testing.T) {
 
 func TestRateLimit(t *testing.T) {
 	e := setup(t)
+	e.checkIn()
 	for i := 0; i < writesPerWindow; i++ {
 		if c := e.do("PUT", "/api/portal/"+e.room+"/dnd", "", map[string]bool{"dnd": i%2 == 0}, nil); c != 200 {
 			t.Fatalf("hit %d: %d", i, c)
@@ -349,20 +361,9 @@ func TestRateLimit(t *testing.T) {
 	if c := e.do("PUT", "/api/portal/"+e.room+"/dnd", "", map[string]bool{"dnd": true}, nil); c != 429 {
 		t.Fatalf("want 429 got %d", c)
 	}
-	// Other locations are unaffected.
-	if c := e.do("PUT", "/api/portal/"+e.room2+"/dnd", "", map[string]bool{"dnd": true}, nil); c != 200 {
+	// Other locations are unaffected (room 102 has no guest, so 409, not 429).
+	if c := e.do("PUT", "/api/portal/"+e.room2+"/dnd", "", map[string]bool{"dnd": true}, nil); c != 409 {
 		t.Fatalf("other room: %d", c)
-	}
-
-	l := newRateLimiter(1, time.Minute)
-	now := time.Now()
-	l.now = func() time.Time { return now }
-	if !l.Allow("a") || l.Allow("a") {
-		t.Fatal("limit not enforced")
-	}
-	now = now.Add(time.Minute)
-	if !l.Allow("a") {
-		t.Fatal("window did not reset")
 	}
 }
 
@@ -389,5 +390,18 @@ func TestISTDayBounds(t *testing.T) {
 	from, to := istDayBounds(time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC))
 	if from != "2026-12-14T18:30:00Z" || to != "2026-12-15T18:30:00Z" {
 		t.Fatalf("%s %s", from, to)
+	}
+}
+
+// An unknown QR token still gets the page (it shows "not found") but with a 404.
+func TestPageUnknownToken404(t *testing.T) {
+	e := setup(t)
+	res, err := http.Get(e.srv.URL + "/q/garbage123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("unknown token page: %d %s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
 }

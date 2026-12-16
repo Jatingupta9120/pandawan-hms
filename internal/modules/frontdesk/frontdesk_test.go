@@ -317,3 +317,31 @@ func TestRoomPatch(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// Front desk reservations share room-type stock with the booking widget and
+// can't start in the past.
+func TestReservationStockAndPastDates(t *testing.T) {
+	e := setup(t)
+	g := e.guest("Stock Test", "9876500011")
+	res := func(key, in, out string) int {
+		return e.do("frontdesk", "POST", "/api/reservations", key,
+			NewReservation{GuestID: g, RoomType: "Cottage Suite", CheckInDate: in, CheckOutDate: out, Adults: 2, Source: "phone"}, nil)
+	}
+	for i := range 3 { // 3 Cottage Suites in the seed
+		if c := res("stock-key-"+itoa(int64(i)), day(10), day(12)); c != http.StatusCreated {
+			t.Fatalf("booking %d: %d", i, c)
+		}
+	}
+	if c := res("stock-key-3", day(11), day(13)); c != http.StatusConflict {
+		t.Fatalf("overbooked type: want 409, got %d", c)
+	}
+	if c := res("stock-key-0", day(10), day(12)); c != http.StatusOK {
+		t.Fatalf("idempotent repeat: %d", c)
+	}
+	if c := res("stock-key-4", day(12), day(13)); c != http.StatusCreated {
+		t.Fatalf("back-to-back dates: %d", c)
+	}
+	if c := res("stock-key-5", day(-1), day(1)); c != http.StatusBadRequest {
+		t.Fatalf("past check-in: want 400, got %d", c)
+	}
+}

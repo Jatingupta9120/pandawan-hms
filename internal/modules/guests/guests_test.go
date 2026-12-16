@@ -46,7 +46,7 @@ func setup(t *testing.T) *env {
 	}
 	authSvc := auth.New(st)
 	r := &httpapi.Router{Mux: http.NewServeMux(), Auth: authSvc}
-	auth.NewModule(authSvc).Register(r)
+	auth.NewModule(authSvc, "").Register(r)
 	NewModule(modules.Deps{Store: st, Events: events.Nop{}, Config: config.Config{DataDir: dir}}).Register(r)
 	srv := httptest.NewServer(r.Mux)
 	t.Cleanup(srv.Close)

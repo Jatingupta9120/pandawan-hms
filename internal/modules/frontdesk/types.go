@@ -29,6 +29,12 @@ const (
 	ResCancelled  ReservationStatus = "cancelled"
 )
 
+// reservationAuditActions are the status changes written to the owner's audit log.
+var reservationAuditActions = map[ReservationStatus]string{
+	ResBooked:    "reservation.confirm",
+	ResCancelled: "reservation.cancel",
+}
+
 // reservationTransitions are the moves PATCH /api/reservations/{id} allows.
 // checked_in / checked_out are set by check-in and checkout only.
 var reservationTransitions = map[ReservationStatus][]ReservationStatus{

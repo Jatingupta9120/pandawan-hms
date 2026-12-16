@@ -66,7 +66,7 @@ footer{text-align:center;color:var(--mute);font-size:13px;padding:10px}
 </head>
 <body>
 <header><div class="brand" id="brand">The Pandawan Resort</div><h1 id="label">Welcome</h1></header>
-<nav id="nav" class="hide"><a href="#menu">Menu</a><a href="#orders">My orders</a><a href="#services">Services</a><a href="#dndsec" id="navdnd" class="hide">Do not disturb</a></nav>
+<nav id="nav" class="hide"><a href="#menu">Menu</a><a href="#orders">My orders</a><a href="#services" id="navsvc">Services</a><a href="#dndsec" id="navdnd" class="hide">Do not disturb</a></nav>
 <main>
   <div id="flash"></div>
   <div id="loading" class="msg info">Loading…</div>
@@ -166,7 +166,7 @@ footer{text-align:center;color:var(--mute);font-size:13px;padding:10px}
     if (status === 404) return 'This QR code is not recognised. Please ask reception for help.';
     if (status === 429) return 'Too many requests. Please wait a minute and try again.';
     if (status >= 500) return 'Something went wrong on our side. Please try again or call reception.';
-    if (msg) return msg.replace(/^invalid input\n?/, '').replace(/^conflict\n?/, '').replace(/^\w/, function (c) { return c.toUpperCase(); });
+    if (msg) return msg.replace(/^\w/, function (c) { return c.toUpperCase(); });
     return 'Request failed. Please try again.';
   }
   function retryable(err) { return err.status === 0 || err.status === 429 || err.status >= 500; }
@@ -308,10 +308,14 @@ footer{text-align:center;color:var(--mute);font-size:13px;padding:10px}
       $('brand').textContent = i.hotelName || 'The Pandawan Resort';
       $('label').textContent = i.label;
       document.title = i.label + ' · ' + (i.hotelName || 'The Pandawan Resort');
-      var room = i.kind === 'room';
-      $('dndsec').classList.toggle('hide', !room);
-      $('navdnd').classList.toggle('hide', !room);
-      if (room) renderDND(i.dnd);
+      // The server sends dnd only for a room with a guest checked in.
+      var dndOK = i.kind === 'room' && typeof i.dnd === 'boolean';
+      $('dndsec').classList.toggle('hide', !dndOK);
+      $('navdnd').classList.toggle('hide', !dndOK);
+      if (dndOK) renderDND(i.dnd);
+      var svcOK = i.requestTypes.length > 0;
+      $('services').classList.toggle('hide', !svcOK);
+      $('navsvc').classList.toggle('hide', !svcOK);
       renderMenu(); renderCart(); renderServices();
       $('loading').classList.add('hide');
       $('app').classList.remove('hide');

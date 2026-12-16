@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS service_requests (
 -- Every chargeable thing on a stay. `ref` is a natural key so each charge is
 -- posted at most once (e.g. 'order:12', 'room:5', 'discount:<idempotency-key>').
 CREATE TABLE IF NOT EXISTS folio_lines (
-    id            INTEGER PRIMARY KEY,
+    id            INTEGER PRIMARY KEY AUTOINCREMENT, -- ids are never reused: audit entries point at them
     stay_id       INTEGER NOT NULL REFERENCES stays(id),
     ref           TEXT NOT NULL UNIQUE,
     kind          TEXT NOT NULL CHECK (kind IN ('room','food','service','banquet','discount')),
@@ -138,6 +138,14 @@ CREATE TABLE IF NOT EXISTS folio_lines (
     gst_rate_bp   INTEGER NOT NULL,
     hsn_sac       TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL
+);
+
+-- Refs of folio lines the owner deleted. A ref is also the line's idempotency
+-- marker, so this keeps a late retry of the original request from posting it again.
+CREATE TABLE IF NOT EXISTS folio_line_voids (
+    ref         TEXT PRIMARY KEY,
+    stay_id     INTEGER NOT NULL REFERENCES stays(id),
+    deleted_at  TEXT NOT NULL
 );
 
 -- One invoice per stay (UNIQUE stay_id) or per banquet (UNIQUE banquet_id): checkout is idempotent.

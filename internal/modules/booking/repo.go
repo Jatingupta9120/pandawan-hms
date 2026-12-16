@@ -3,7 +3,6 @@ package booking
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/kiwileaf/pandawan-hms/internal/domain"
 	"github.com/kiwileaf/pandawan-hms/internal/store"
@@ -20,83 +19,10 @@ const (
 
 // Status lists used in SQL filters: one place each.
 var (
-	// blockingReservationStatuses hold inventory for their date range.
-	blockingReservationStatuses = []string{resPending, resBooked, resCheckedIn}
-	arrivalStatuses             = []string{resPending, resBooked}
-	openOrderStatuses           = []string{string(domain.OrderNew), string(domain.OrderPreparing), string(domain.OrderReady)}
-	openRequestStatuses         = []string{string(domain.RequestOpen), string(domain.RequestInProgress)}
+	arrivalStatuses     = []string{resPending, resBooked}
+	openOrderStatuses   = []string{string(domain.OrderNew), string(domain.OrderPreparing), string(domain.OrderReady)}
+	openRequestStatuses = []string{string(domain.RequestOpen), string(domain.RequestInProgress)}
 )
-
-// inList returns "?,?,?" and the args for an SQL IN (...) clause.
-func inList(vals []string) (string, []any) {
-	args := make([]any, len(vals))
-	for i, v := range vals {
-		args[i] = v
-	}
-	return strings.TrimSuffix(strings.Repeat("?,", len(vals)), ","), args
-}
-
-// typeStat is the inventory of one room type.
-type typeStat struct {
-	Type      string
-	MinTariff int64
-	Sellable  int // rooms not in maintenance
-}
-
-func roomTypeStats(ctx context.Context, q store.Querier) ([]typeStat, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT type, MIN(tariff_paise), SUM(CASE WHEN status <> ? THEN 1 ELSE 0 END)
-		FROM rooms GROUP BY type ORDER BY MIN(tariff_paise), type`, domain.RoomMaintenance)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []typeStat
-	for rows.Next() {
-		var t typeStat
-		if err := rows.Scan(&t.Type, &t.MinTariff, &t.Sellable); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
-}
-
-// countByType runs a "SELECT type, COUNT(*) ... GROUP BY type" query into a map.
-func countByType(ctx context.Context, q store.Querier, query string, args ...any) (map[string]int, error) {
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]int{}
-	for rows.Next() {
-		var t string
-		var n int
-		if err := rows.Scan(&t, &n); err != nil {
-			return nil, err
-		}
-		out[t] = n
-	}
-	return out, rows.Err()
-}
-
-// reservedByType counts inventory-holding reservations overlapping [checkIn, checkOut).
-func reservedByType(ctx context.Context, q store.Querier, checkIn, checkOut string) (map[string]int, error) {
-	in, args := inList(blockingReservationStatuses)
-	return countByType(ctx, q, `
-		SELECT room_type, COUNT(*) FROM reservations
-		WHERE status IN (`+in+`) AND check_in_date < ? AND check_out_date > ?
-		GROUP BY room_type`, append(args, checkOut, checkIn)...)
-}
-
-// walkInsByType counts active stays with no reservation (walk-ins), per room type.
-func walkInsByType(ctx context.Context, q store.Querier) (map[string]int, error) {
-	return countByType(ctx, q, `
-		SELECT r.type, COUNT(*) FROM stays s JOIN rooms r ON r.id = s.room_id
-		WHERE s.status = 'active' AND s.reservation_id IS NULL
-		GROUP BY r.type`)
-}
 
 // reservationByKey returns the reservation created with this idempotency key.
 func reservationByKey(ctx context.Context, q store.Querier, key string) (BookingResult, error) {
@@ -223,9 +149,9 @@ func todayReport(ctx context.Context, q store.Querier, today, dayStartUTC, dayEn
 	if rep.Rooms, err = roomCounts(ctx, q); err != nil {
 		return rep, err
 	}
-	arr, arrArgs := inList(arrivalStatuses)
-	ord, ordArgs := inList(openOrderStatuses)
-	req, reqArgs := inList(openRequestStatuses)
+	arr, arrArgs := store.InList(arrivalStatuses)
+	ord, ordArgs := store.InList(openOrderStatuses)
+	req, reqArgs := store.InList(openRequestStatuses)
 	counts := []struct {
 		dst   *int
 		query string

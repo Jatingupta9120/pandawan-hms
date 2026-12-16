@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	gst "github.com/kiwileaf/pandawan-hms/internal/billing"
+	"slices"
 	"strconv"
 	"time"
 
@@ -144,6 +146,11 @@ func (s *Service) postManualLine(ctx context.Context, staffID int64, l folio.Lin
 		if !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
+		if voided, err := folio.Voided(ctx, tx, l.Ref); err != nil {
+			return err
+		} else if voided {
+			return conflict("this charge was deleted by the owner; send it as a new request to post it again")
+		}
 		st, err := loadStay(ctx, tx, l.StayID)
 		if err != nil {
 			return err
@@ -184,10 +191,53 @@ func (s *Service) DeleteLine(ctx context.Context, staffID, lineID int64) (domain
 		if st.Status != stayActive {
 			return conflict("stay is closed; its invoice is final")
 		}
-		if err := deleteLine(ctx, tx, lineID); err != nil {
+		if err := folio.Void(ctx, tx, line); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, staffID, "folio.delete", "stay", st.ID, map[string]any{"line": line})
 	})
 	return line, err
+}
+
+// FolioView is a stay's bill so far. For an active stay, PendingLines are the
+// room nights checkout will post as of today, and Totals include them, so the
+// totals match what the invoice would be if the guest checked out now.
+type FolioView struct {
+	Lines        []domain.FolioLine `json:"lines"`
+	PendingLines []domain.FolioLine `json:"pendingLines"`
+	Totals       gst.Totals         `json:"totals"`
+}
+
+// Folio returns the stay's posted lines plus, while it is active, the room
+// nights not posted yet.
+func (s *Service) Folio(ctx context.Context, stayID int64) (FolioView, error) {
+	st, err := loadStay(ctx, s.st.DB, stayID)
+	if err != nil {
+		return FolioView{}, err
+	}
+	lines, err := folio.List(ctx, s.st.DB, stayID)
+	if err != nil {
+		return FolioView{}, err
+	}
+	view := FolioView{Lines: lines, PendingLines: []domain.FolioLine{}}
+	if st.Status == stayActive {
+		nights, err := s.pendingNights(st)
+		if err != nil {
+			return FolioView{}, err
+		}
+		posted := map[string]bool{}
+		for _, l := range lines {
+			posted[l.Ref] = true
+		}
+		for _, n := range nights {
+			if posted[n.Ref] {
+				continue
+			}
+			rate := gst.RateFor(n.Kind, st.TariffPaise)
+			view.PendingLines = append(view.PendingLines, domain.FolioLine{StayID: n.StayID, Ref: n.Ref, Kind: n.Kind,
+				Description: n.Description, AmountPaise: n.AmountPaise, GSTRateBP: rate.BP, HSNSAC: rate.HSNSAC})
+		}
+	}
+	view.Totals = gst.Compute(append(slices.Clone(lines), view.PendingLines...))
+	return view, nil
 }

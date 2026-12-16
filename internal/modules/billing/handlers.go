@@ -85,7 +85,8 @@ func (m *Module) checkout(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, err)
 		return
 	}
-	inv, isNew, err := m.svc.Checkout(r.Context(), id, in)
+	st, _ := httpapi.StaffFrom(r.Context())
+	inv, isNew, err := m.svc.Checkout(r.Context(), st.ID, id, in)
 	if err != nil {
 		httpapi.WriteError(w, err)
 		return
@@ -156,7 +157,8 @@ func (m *Module) createBanquet(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, err)
 		return
 	}
-	b, isNew, err := m.svc.CreateBanquet(r.Context(), key, in)
+	st, _ := httpapi.StaffFrom(r.Context())
+	b, isNew, err := m.svc.CreateBanquet(r.Context(), st.ID, key, in)
 	if err != nil {
 		httpapi.WriteError(w, err)
 		return
@@ -175,10 +177,25 @@ func (m *Module) invoiceBanquet(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, err)
 		return
 	}
-	inv, isNew, err := m.svc.InvoiceBanquet(r.Context(), id, in)
+	st, _ := httpapi.StaffFrom(r.Context())
+	inv, isNew, err := m.svc.InvoiceBanquet(r.Context(), st.ID, id, in)
 	if err != nil {
 		httpapi.WriteError(w, err)
 		return
 	}
 	httpapi.WriteJSON(w, created(isNew), inv)
+}
+
+func (m *Module) getFolio(w http.ResponseWriter, r *http.Request) {
+	id, err := httpapi.PathID(r, "id")
+	if err != nil {
+		httpapi.WriteError(w, err)
+		return
+	}
+	view, err := m.svc.Folio(r.Context(), id)
+	if err != nil {
+		httpapi.WriteError(w, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, view)
 }

@@ -7,14 +7,25 @@ import type { FolioLine, SlabTotal, Totals } from '@/lib/types';
 
 import { FOLIO_KIND_COLORS } from './colors';
 
-export function FolioLines({ lines, onDelete }: { lines: FolioLine[]; onDelete?: (line: FolioLine) => void }) {
+export function FolioLines({
+  lines,
+  onDelete,
+  title = 'Charges',
+  note,
+}: {
+  lines: FolioLine[];
+  onDelete?: (line: FolioLine) => void;
+  title?: string;
+  note?: string;
+}) {
   return (
     <Card>
-      <H2>Charges</H2>
+      <H2>{title}</H2>
+      {note ? <Body muted>{note}</Body> : null}
       {lines.length === 0 ? <Body muted>No charges yet.</Body> : null}
       {lines.map((l) => (
         <Pressable
-          key={l.id}
+          key={l.ref}
           onLongPress={onDelete ? () => onDelete(l) : undefined}
           style={s.line}
           accessibilityHint={onDelete ? 'Long-press to delete' : undefined}>

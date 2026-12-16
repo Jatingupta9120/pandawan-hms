@@ -13,6 +13,9 @@ services:
     envVars:
       - key: SEED_DEMO
         value: "true"
+      # Real client IP for rate limits (Cloudflare sets and overwrites it on Render).
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
       - key: DATA_DIR
         value: /data
       - key: HOTEL_NAME

@@ -182,12 +182,6 @@ func insertOrder(ctx context.Context, q store.Querier, o orderRow) (int64, bool,
 	return id, true, nil
 }
 
-// setDND stores the room's do-not-disturb flag.
-func setDND(ctx context.Context, q store.Querier, roomID int64, dnd bool) error {
-	_, err := q.ExecContext(ctx, `UPDATE rooms SET dnd = ? WHERE id = ?`, dnd, roomID)
-	return err
-}
-
 // getRequest loads one service request (guest-safe fields only).
 func getRequest(ctx context.Context, q store.Querier, id int64) (ServiceRequest, error) {
 	var sr ServiceRequest

@@ -3,7 +3,7 @@ import { label } from '@/components/ui';
 import { formatINR } from '@/lib/money';
 
 /** Action prefixes the owner can filter on (matches `discount.add`, `folio.delete`, ...). */
-export const AUDIT_FILTERS = ['all', 'discount', 'folio', 'tariff', 'menu', 'reservation'] as const;
+export const AUDIT_FILTERS = ['all', 'invoice', 'discount', 'folio', 'tariff', 'menu', 'reservation', 'banquet'] as const;
 export type AuditFilter = (typeof AUDIT_FILTERS)[number];
 
 export function matchesFilter(action: string, f: AuditFilter): boolean {

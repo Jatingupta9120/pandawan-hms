@@ -12,6 +12,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"github.com/kiwileaf/pandawan-hms/internal/ratelimit"
 	"net/http"
 	"strconv"
 	"time"
@@ -23,8 +24,9 @@ import (
 
 const sessionTTL = 7 * 24 * time.Hour
 
-// HashPIN hashes a staff PIN. MVP: salted SHA-256 with a per-install pepper is
-// enough for 4-6 digit PINs behind rate limiting; swap for bcrypt before go-live.
+// HashPIN hashes a staff PIN (SHA-256 salted with the staff id). A 4-6 digit
+// PIN can't resist an offline attack on a stolen DB whatever the hash, so the
+// real protection is the login throttle below; keep the DB private.
 func HashPIN(staffID int64, pin string) string {
 	sum := sha256.Sum256([]byte("pandawan:" + strconv.FormatInt(staffID, 10) + ":" + pin))
 	return hex.EncodeToString(sum[:])
@@ -86,9 +88,27 @@ func (s *Service) ListStaff(ctx context.Context) ([]domain.Staff, error) {
 
 // ---- HTTP ----
 
-type Module struct{ svc *Service }
+// Wrong-PIN throttle. Per staff account from one IP, and per account overall
+// (so a 4-digit PIN can't be brute-forced by rotating IPs). A success clears
+// the caller's own counter.
+const (
+	FailsPerCaller  = 5
+	FailsPerAccount = 20
+	failWindow      = 15 * time.Minute
+)
 
-func NewModule(svc *Service) *Module { return &Module{svc: svc} }
+type Module struct {
+	svc         *Service
+	ipHeader    string // proxy-set client IP header (config.ClientIPHeader)
+	callerFails *ratelimit.Limiter
+	accountFail *ratelimit.Limiter
+}
+
+func NewModule(svc *Service, ipHeader string) *Module {
+	return &Module{svc: svc, ipHeader: ipHeader,
+		callerFails: ratelimit.New(FailsPerCaller, failWindow),
+		accountFail: ratelimit.New(FailsPerAccount, failWindow)}
+}
 
 func (m *Module) Register(r *httpapi.Router) {
 	r.Public("GET /api/auth/staff", m.listStaff) // login screen: pick your name
@@ -114,11 +134,20 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, err)
 		return
 	}
+	account := strconv.FormatInt(in.StaffID, 10)
+	caller := account + "@" + httpapi.ClientIP(r, m.ipHeader)
+	if m.callerFails.Blocked(caller) || m.accountFail.Blocked(account) {
+		httpapi.WriteTooMany(w, failWindow, "too many wrong PINs, try again in 15 minutes")
+		return
+	}
 	token, st, err := m.svc.Login(r.Context(), in.StaffID, in.PIN)
 	if err != nil {
+		m.callerFails.Allow(caller)
+		m.accountFail.Allow(account)
 		httpapi.WriteError(w, errors.Join(domain.ErrUnauthorized, errors.New("wrong PIN")))
 		return
 	}
+	m.callerFails.Reset(caller)
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"token": token, "staff": st})
 }
 

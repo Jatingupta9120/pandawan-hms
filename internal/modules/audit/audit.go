@@ -24,14 +24,21 @@ type Entry struct {
 }
 
 // Record writes an audit entry. Call it inside the same transaction as the change.
+// SystemStaff is the staffID for actions no staff member took (guest actions).
+const SystemStaff int64 = 0
+
 func Record(ctx context.Context, q store.Querier, staffID int64, action, entity string, entityID int64, detail any) error {
 	b, err := json.Marshal(detail)
 	if err != nil {
 		return err
 	}
+	var by any = staffID
+	if staffID == SystemStaff {
+		by = nil // shown as "System" (e.g. a guest booking from the web widget)
+	}
 	_, err = q.ExecContext(ctx, `
 		INSERT INTO audit_log(staff_id, action, entity, entity_id, detail, created_at) VALUES (?,?,?,?,?,?)`,
-		staffID, action, entity, entityID, string(b), store.Now())
+		by, action, entity, entityID, string(b), store.Now())
 	return err
 }
 

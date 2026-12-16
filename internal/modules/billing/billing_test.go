@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -491,5 +492,90 @@ func TestFormatINR(t *testing.T) {
 	}
 	if formatRupees(450_00) != "450" || formatRate(500) != "5%" || formatRate(250) != "2.5%" {
 		t.Error("formatRupees/formatRate")
+	}
+}
+
+// Before checkout the folio shows the room nights checkout will post, and its
+// totals match the invoice even with a discount (which used to be clamped away).
+func TestFolioViewIncludesPendingNights(t *testing.T) {
+	h := newHarness(t)
+	h.checkIn(1, time.Date(2026, 12, 12, 12, 0, 0, 0, ist), false) // 2 nights by testNow
+	h.do("POST", "/api/stays/1/charges", h.desk, "charge-key-1", map[string]any{"kind": "service", "description": "Laundry", "amountPaise": 450_50})
+	h.do("POST", "/api/stays/1/discount", h.desk, "disc-key-1", map[string]any{"amountPaise": 500_00, "reason": "Loyal guest"})
+
+	code, body := h.do("GET", "/api/stays/1/folio", h.desk, "", nil)
+	var view FolioView
+	h.decode(body, &view)
+	if code != http.StatusOK || len(view.Lines) != 2 || len(view.PendingLines) != 2 {
+		t.Fatalf("folio: %d %s", code, body)
+	}
+	var sum int64
+	for _, l := range append(view.Lines, view.PendingLines...) {
+		sum += l.AmountPaise
+	}
+	if want := int64(2*3500_00 + 450_50 - 500_00); sum != want || view.Totals.SubtotalPaise != want {
+		t.Fatalf("lines sum %d, subtotal %d, want %d", sum, view.Totals.SubtotalPaise, want)
+	}
+	code, body = h.do("POST", "/api/stays/1/checkout", h.desk, "", map[string]any{"paymentMode": "cash"})
+	var inv Invoice
+	h.decode(body, &inv)
+	if code != http.StatusCreated || inv.TotalPaise != view.Totals.TotalPaise {
+		t.Fatalf("invoice total %d != folio total %d (%s)", inv.TotalPaise, view.Totals.TotalPaise, body)
+	}
+	// Closed stay: nothing pending.
+	h.do("GET", "/api/stays/1/folio", h.desk, "", nil)
+	_, body = h.do("GET", "/api/stays/1/folio", h.desk, "", nil)
+	h.decode(body, &view)
+	if len(view.PendingLines) != 0 {
+		t.Fatalf("closed stay pending lines: %s", body)
+	}
+}
+
+// A deleted charge can't come back through a late retry of the same request.
+func TestDeletedChargeNotRepostedOnRetry(t *testing.T) {
+	h := newHarness(t)
+	h.checkIn(1, testNow, false)
+	charge := map[string]any{"kind": "service", "description": "Pickup", "amountPaise": 1200_00}
+	code, body := h.do("POST", "/api/stays/1/charges", h.desk, "charge-key-7", charge)
+	var line domain.FolioLine
+	h.decode(body, &line)
+	if code != http.StatusCreated {
+		t.Fatalf("charge: %d %s", code, body)
+	}
+	if code, _ := h.do("DELETE", "/api/folio-lines/"+strconv.FormatInt(line.ID, 10), h.owner, "", nil); code != http.StatusOK {
+		t.Fatalf("delete: %d", code)
+	}
+	if code, body := h.do("POST", "/api/stays/1/charges", h.desk, "charge-key-7", charge); code != http.StatusConflict {
+		t.Fatalf("retry after delete: want 409, got %d %s", code, body)
+	}
+	if n := h.scalar(`SELECT COUNT(*) FROM folio_lines WHERE stay_id = 1`); n != "0" {
+		t.Fatalf("lines after retry: %s", n)
+	}
+	// A new request posts normally and gets a fresh id.
+	code, body = h.do("POST", "/api/stays/1/charges", h.desk, "charge-key-8", charge)
+	var again domain.FolioLine
+	h.decode(body, &again)
+	if code != http.StatusCreated || again.ID == line.ID {
+		t.Fatalf("new charge: %d id %d (deleted id %d)", code, again.ID, line.ID)
+	}
+}
+
+// Checkout clears do-not-disturb and leaves an owner-visible audit entry.
+func TestCheckoutClearsDNDAndAudits(t *testing.T) {
+	h := newHarness(t)
+	h.checkIn(1, testNow, false)
+	h.exec(`UPDATE rooms SET dnd = 1 WHERE id = 1`)
+	if code, body := h.do("POST", "/api/stays/1/checkout", h.desk, "", map[string]any{"paymentMode": "upi"}); code != http.StatusCreated {
+		t.Fatalf("checkout: %d %s", code, body)
+	}
+	if v := h.scalar(`SELECT dnd FROM rooms WHERE id = 1`); v != "0" {
+		t.Fatalf("dnd after checkout: %s", v)
+	}
+	if d := h.scalar(`SELECT json_extract(detail,'$.number') || '|' || json_extract(detail,'$.stayId') FROM audit_log WHERE action='invoice.issue'`); d != "PR/2026-27/0001|1" {
+		t.Fatalf("invoice audit: %s", d)
+	}
+	h.do("POST", "/api/stays/1/checkout", h.desk, "", map[string]any{"paymentMode": "upi"})
+	if n := h.scalar(`SELECT COUNT(*) FROM audit_log WHERE action='invoice.issue'`); n != "1" {
+		t.Fatalf("repeat checkout audited again: %s", n)
 	}
 }

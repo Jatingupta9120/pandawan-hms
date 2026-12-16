@@ -129,11 +129,6 @@ func lineByID(ctx context.Context, q store.Querier, id int64) (domain.FolioLine,
 	return scanLine(q.QueryRowContext(ctx, selectLine+` WHERE id = ?`, id))
 }
 
-func deleteLine(ctx context.Context, q store.Querier, id int64) error {
-	_, err := q.ExecContext(ctx, `DELETE FROM folio_lines WHERE id = ?`, id)
-	return err
-}
-
 // ---- Invoices ----
 
 // newInvoice is everything needed to freeze an invoice (number allocated by insertInvoice).
@@ -315,4 +310,10 @@ func setBanquetStatus(ctx context.Context, q store.Querier, id int64, from, to s
 		return fmt.Errorf("%w: banquet is not %s", err, from)
 	}
 	return nil
+}
+
+func invoiceNumber(ctx context.Context, q store.Querier, id int64) (string, error) {
+	var n string
+	err := q.QueryRowContext(ctx, `SELECT number FROM invoices WHERE id = ?`, id).Scan(&n)
+	return n, store.NotFound(err)
 }

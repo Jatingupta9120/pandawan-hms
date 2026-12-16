@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/kiwileaf/pandawan-hms/internal/hoteltime"
+	"github.com/kiwileaf/pandawan-hms/internal/inventory"
 	"strings"
 	"time"
 
@@ -19,9 +21,12 @@ import (
 type Service struct {
 	st  *store.Store
 	pub events.Publisher
+	now func() time.Time // injectable so tests can pin "today" (IST)
 }
 
-func NewService(st *store.Store, pub events.Publisher) *Service { return &Service{st: st, pub: pub} }
+func NewService(st *store.Store, pub events.Publisher) *Service {
+	return &Service{st: st, pub: pub, now: time.Now}
+}
 
 func invalid(msg string) error { return fmt.Errorf("%w: %s", domain.ErrInvalid, msg) }
 
@@ -152,6 +157,7 @@ func (s *Service) CreateReservation(ctx context.Context, key string, in NewReser
 	if err := validateDates(in.CheckInDate, in.CheckOutDate); err != nil {
 		return Reservation{}, false, err
 	}
+	today := hoteltime.Today(s.now())
 	var (
 		res     Reservation
 		created bool
@@ -163,6 +169,11 @@ func (s *Service) CreateReservation(ctx context.Context, key string, in NewReser
 			return err
 		}
 		if id == 0 {
+			// Checked here, not above, so a retry of yesterday's request still
+			// returns the original reservation.
+			if in.CheckInDate < today {
+				return invalid("checkInDate is in the past")
+			}
 			if err := guestExists(ctx, tx, in.GuestID); err != nil {
 				return err
 			}
@@ -177,6 +188,11 @@ func (s *Service) CreateReservation(ctx context.Context, key string, in NewReser
 				if err := checkRoomFree(ctx, tx, *in.RoomID, in.RoomType, in.CheckInDate, in.CheckOutDate, 0); err != nil {
 					return err
 				}
+			}
+			// Room-type stock, shared with the booking widget: a specific free
+			// room is not enough if unassigned reservations already hold the type.
+			if err := inventory.Hold(ctx, tx, in.RoomType, in.CheckInDate, in.CheckOutDate, in.CheckInDate == today); err != nil {
+				return err
 			}
 			if id, created, err = insertReservation(ctx, tx, key, in, ResBooked); err != nil {
 				return err
@@ -224,9 +240,9 @@ func (s *Service) PatchReservation(ctx context.Context, by domain.Staff, id int6
 			if err := setReservationStatus(ctx, tx, id, p.Status.From, p.Status.To); err != nil {
 				return err
 			}
-			if p.Status.To == ResCancelled {
-				if err := audit.Record(ctx, tx, by.ID, "reservation.cancel", "reservation", id, map[string]any{
-					"from": p.Status.From, "guestName": cur.GuestName,
+			if action, ok := reservationAuditActions[p.Status.To]; ok {
+				if err := audit.Record(ctx, tx, by.ID, action, "reservation", id, map[string]any{
+					"from": p.Status.From, "guestName": cur.GuestName, "roomType": cur.RoomType,
 					"checkInDate": cur.CheckInDate, "checkOutDate": cur.CheckOutDate,
 				}); err != nil {
 					return err

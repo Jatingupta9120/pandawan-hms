@@ -8,9 +8,11 @@ package portal
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
+	"github.com/kiwileaf/pandawan-hms/internal/domain"
+	"github.com/kiwileaf/pandawan-hms/internal/ratelimit"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/kiwileaf/pandawan-hms/internal/httpapi"
@@ -29,13 +31,13 @@ const (
 
 type Module struct {
 	svc     *Service
-	limiter *rateLimiter
+	limiter *ratelimit.Limiter
 }
 
 func NewModule(d modules.Deps) *Module {
 	return &Module{
 		svc:     NewService(d.Store, d.Events, d.Config.HotelName),
-		limiter: newRateLimiter(writesPerWindow, writeWindow),
+		limiter: ratelimit.New(writesPerWindow, writeWindow),
 	}
 }
 
@@ -67,8 +69,7 @@ func (m *Module) at(h locHandler) http.HandlerFunc {
 func (m *Module) limited(h locHandler) http.HandlerFunc {
 	return m.at(func(w http.ResponseWriter, r *http.Request, loc location) {
 		if !m.limiter.Allow(fmt.Sprintf("%s:%d", loc.Kind, loc.ID)) {
-			w.Header().Set("Retry-After", strconv.Itoa(int(writeWindow.Seconds())))
-			httpapi.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Too many requests, please wait a minute and try again"})
+			httpapi.WriteTooMany(w, writeWindow, "Too many requests, please wait a minute and try again")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
@@ -76,13 +77,23 @@ func (m *Module) limited(h locHandler) http.HandlerFunc {
 	})
 }
 
-func (m *Module) page(w http.ResponseWriter, _ *http.Request) {
+// page serves the guest page. An unknown token still gets the page (it shows a
+// friendly "not found"), but with a 404 status so it isn't treated as valid.
+func (m *Module) page(w http.ResponseWriter, r *http.Request) {
+	status := http.StatusOK
+	if _, err := m.svc.Resolve(r.Context(), r.PathValue("token")); errors.Is(err, domain.ErrNotFound) {
+		status = http.StatusNotFound
+	} else if err != nil {
+		httpapi.WriteError(w, err)
+		return
+	}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Referrer-Policy", "no-referrer") // the URL carries the QR token
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+	w.WriteHeader(status)
 	_, _ = w.Write(portalHTML)
 }
 

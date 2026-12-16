@@ -12,6 +12,7 @@ import (
 	gst "github.com/kiwileaf/pandawan-hms/internal/billing"
 	"github.com/kiwileaf/pandawan-hms/internal/domain"
 	"github.com/kiwileaf/pandawan-hms/internal/events"
+	"github.com/kiwileaf/pandawan-hms/internal/modules/audit"
 	"github.com/kiwileaf/pandawan-hms/internal/modules/folio"
 	"github.com/kiwileaf/pandawan-hms/internal/modules/guests"
 	"github.com/kiwileaf/pandawan-hms/internal/roomstate"
@@ -42,7 +43,7 @@ type NewBanquet struct {
 // Checkout freezes the stay's GST invoice and closes the stay in one
 // transaction. Idempotent: if the stay already has an invoice it is returned
 // with created=false and nothing else changes.
-func (s *Service) Checkout(ctx context.Context, stayID int64, in CheckoutInput) (Invoice, bool, error) {
+func (s *Service) Checkout(ctx context.Context, staffID, stayID int64, in CheckoutInput) (Invoice, bool, error) {
 	if id, err := invoiceIDByStay(ctx, s.st.DB, stayID); err == nil {
 		inv, err := getInvoice(ctx, s.st.DB, id)
 		return inv, false, err
@@ -107,17 +108,25 @@ func (s *Service) Checkout(ctx context.Context, stayID int64, in CheckoutInput) 
 			}
 		}
 		now := s.now()
+		totals := gst.Compute(lines)
 		invID, err = insertInvoice(ctx, tx, newInvoice{
 			StayID: &st.ID, BillToName: name, BillToGSTIN: gstin, PaymentMode: in.PaymentMode,
-			Lines: lines, Totals: gst.Compute(lines), CreatedAt: utcStamp(now), FY: financialYear(now),
+			Lines: lines, Totals: totals, CreatedAt: utcStamp(now), FY: financialYear(now),
 		})
 		if err != nil {
+			return err
+		}
+		if err := recordInvoice(ctx, tx, staffID, invID, totals, in.PaymentMode, "stayId", st.ID); err != nil {
 			return err
 		}
 		if err := closeStay(ctx, tx, st.ID, utcStamp(now)); err != nil {
 			return err
 		}
 		if err := roomstate.SetStatus(ctx, tx, st.RoomID, domain.RoomOccupied, domain.RoomDirty); err != nil {
+			return err
+		}
+		// The next guest must not inherit this guest's do-not-disturb.
+		if err := roomstate.SetDND(ctx, tx, st.RoomID, false); err != nil {
 			return err
 		}
 		if st.ReservationID != nil {
@@ -151,7 +160,7 @@ func (s *Service) Checkout(ctx context.Context, stayID int64, in CheckoutInput) 
 }
 
 // CreateBanquet validates and stores a banquet booking once per idempotency key.
-func (s *Service) CreateBanquet(ctx context.Context, key string, in NewBanquet) (Banquet, bool, error) {
+func (s *Service) CreateBanquet(ctx context.Context, staffID int64, key string, in NewBanquet) (Banquet, bool, error) {
 	name, err := requiredText("customerName", in.CustomerName, maxTextLen)
 	if err != nil {
 		return Banquet{}, false, err
@@ -181,10 +190,22 @@ func (s *Service) CreateBanquet(ctx context.Context, key string, in NewBanquet) 
 	if total := in.HallPaise + in.Plates*in.PerPlatePaise + in.ExtrasPaise; total <= 0 {
 		return Banquet{}, false, invalid("banquet total must be greater than 0")
 	}
-	return insertBanquet(ctx, s.st.DB, key, Banquet{
-		CustomerName: name, CustomerPhone: phone, CustomerGSTIN: gstin, EventDate: in.EventDate,
-		HallPaise: in.HallPaise, Plates: in.Plates, PerPlatePaise: in.PerPlatePaise, ExtrasPaise: in.ExtrasPaise,
+	var (
+		b       Banquet
+		created bool
+	)
+	err = s.st.InTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		b, created, err = insertBanquet(ctx, tx, key, Banquet{
+			CustomerName: name, CustomerPhone: phone, CustomerGSTIN: gstin, EventDate: in.EventDate,
+			HallPaise: in.HallPaise, Plates: in.Plates, PerPlatePaise: in.PerPlatePaise, ExtrasPaise: in.ExtrasPaise,
+		})
+		if err != nil || !created {
+			return err
+		}
+		return audit.Record(ctx, tx, staffID, "banquet.create", "banquet", b.ID, b)
 	})
+	return b, created, err
 }
 
 // banquetLines turns a banquet into synthetic invoice lines (kind banquet).
@@ -221,7 +242,7 @@ func displayEventDate(d string) string {
 
 // InvoiceBanquet freezes a banquet's invoice and marks it billed (booked→billed
 // CAS). Idempotent via UNIQUE banquet_id: a repeat returns the same invoice.
-func (s *Service) InvoiceBanquet(ctx context.Context, banquetID int64, in BanquetInvoiceInput) (Invoice, bool, error) {
+func (s *Service) InvoiceBanquet(ctx context.Context, staffID, banquetID int64, in BanquetInvoiceInput) (Invoice, bool, error) {
 	if id, err := invoiceIDByBanquet(ctx, s.st.DB, banquetID); err == nil {
 		inv, err := getInvoice(ctx, s.st.DB, id)
 		return inv, false, err
@@ -250,12 +271,16 @@ func (s *Service) InvoiceBanquet(ctx context.Context, banquetID int64, in Banque
 		now := s.now()
 		stamp := utcStamp(now)
 		lines := banquetLines(b, stamp)
+		totals := gst.Compute(lines)
 		invID, err = insertInvoice(ctx, tx, newInvoice{
 			BanquetID: &b.ID, BillToName: b.CustomerName, BillToGSTIN: b.CustomerGSTIN, PaymentMode: in.PaymentMode,
-			Lines: lines, Totals: gst.Compute(lines), CreatedAt: stamp, FY: financialYear(now),
+			Lines: lines, Totals: totals, CreatedAt: stamp, FY: financialYear(now),
 		})
-		created = err == nil
-		return err
+		if err != nil {
+			return err
+		}
+		created = true
+		return recordInvoice(ctx, tx, staffID, invID, totals, in.PaymentMode, "banquetId", b.ID)
 	})
 	if err != nil {
 		return Invoice{}, false, err
@@ -288,4 +313,15 @@ func (s *Service) ListInvoices(ctx context.Context, from, to string) ([]InvoiceS
 		return nil, invalid("date range is limited to one year")
 	}
 	return listInvoices(ctx, s.st.DB, utcStamp(f), utcStamp(t.AddDate(0, 0, 1)))
+}
+
+// recordInvoice writes the owner-visible audit entry for a newly issued invoice.
+func recordInvoice(ctx context.Context, tx *sql.Tx, staffID, invID int64, t gst.Totals, mode, sourceKey string, sourceID int64) error {
+	number, err := invoiceNumber(ctx, tx, invID)
+	if err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, staffID, "invoice.issue", "invoice", invID, map[string]any{
+		"number": number, sourceKey: sourceID, "totalPaise": t.TotalPaise, "paymentMode": mode,
+	})
 }

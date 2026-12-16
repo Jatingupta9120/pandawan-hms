@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/kiwileaf/pandawan-hms/internal/ratelimit"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -64,9 +65,9 @@ func setup(t *testing.T) *env {
 	pub := &recPub{}
 	cfg := config.Config{PublicBaseURL: "https://hms.example/", HotelName: "The Pandawan Resort"}
 	mod := NewModule(modules.Deps{Store: st, Events: pub, Config: cfg})
-	mod.limiter = newRateLimiter(1000, time.Minute) // tests make many bookings from one IP
+	mod.limiter = ratelimit.New(1000, time.Minute) // tests make many bookings from one IP
 	r := &httpapi.Router{Mux: http.NewServeMux(), Auth: authSvc}
-	auth.NewModule(authSvc).Register(r)
+	auth.NewModule(authSvc, "").Register(r)
 	mod.Register(r)
 	owner, _, err := authSvc.Login(ctx, 1, "1111")
 	if err != nil {
@@ -127,20 +128,6 @@ func (e *env) availability(in, out string) map[string]Availability {
 func booking(roomType, in, out string) PublicBooking {
 	return PublicBooking{Name: "Asha Verma", Phone: "+91 98765 43210", Email: "asha@example.com",
 		RoomType: roomType, CheckInDate: in, CheckOutDate: out, Adults: 2, Note: "late arrival"}
-}
-
-func TestComputeAvailability(t *testing.T) {
-	types := []typeStat{{"Deluxe", 350000, 8}, {"Suite", 850000, 3}, {"Hut", 100000, 0}}
-	got := computeAvailability(types, map[string]int{"Deluxe": 2, "Suite": 5}, map[string]int{"Deluxe": 1})
-	want := map[string]int{"Deluxe": 5, "Suite": 0, "Hut": 0}
-	for _, a := range got {
-		if a.Available != want[a.RoomType] {
-			t.Errorf("%s: available %d, want %d", a.RoomType, a.Available, want[a.RoomType])
-		}
-	}
-	if got[0].TariffPaise != 350000 {
-		t.Errorf("tariff = %d", got[0].TariffPaise)
-	}
 }
 
 func TestParseStayRange(t *testing.T) {
@@ -277,7 +264,7 @@ func TestPublicBooking(t *testing.T) {
 
 func TestBookingRateLimit(t *testing.T) {
 	e := setup(t)
-	e.mod.limiter = newRateLimiter(bookingsPerWindow, bookingWindow)
+	e.mod.limiter = ratelimit.New(bookingsPerWindow, bookingWindow)
 	in, out := day(e.today, 1), day(e.today, 2)
 	for i := 0; i < bookingsPerWindow; i++ {
 		e.do("POST", "/api/public/bookings", "", booking("Deluxe", in, out), map[string]string{"Idempotency-Key": "rate-key-1"})
